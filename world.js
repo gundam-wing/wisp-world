@@ -1,0 +1,103 @@
+import {interpreter} from './live.js'
+
+const $ = selector => document.querySelector(selector)
+const canvas = $('canvas')
+const gl = canvas.getContext('webgl2')
+const editor = $('textarea')
+const panel = $('section')
+let active, template, run
+let t = 0, last = performance.now(), paused = false, offsetX = 0, seed = 17
+
+function compile(expression) {
+  const program = gl.createProgram()
+  try {
+    for (const [type, source] of [
+      [gl.VERTEX_SHADER, `#version 300 es
+      void main(){
+        vec2 p = vec2(gl_VertexID == 1 ? 3. : -1., gl_VertexID == 2 ? 3. : -1.);
+        gl_Position = vec4(p,0.,1.);
+      }`],
+      [gl.FRAGMENT_SHADER, template.replace('EXPRESSION', () => expression)]
+    ]) {
+      const shader = gl.createShader(type)
+      gl.attachShader(program, shader)
+      gl.deleteShader(shader)
+      gl.shaderSource(shader, source)
+      gl.compileShader(shader)
+      if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) throw Error(gl.getShaderInfoLog(shader))
+    }
+    gl.linkProgram(program)
+    if (!gl.getProgramParameter(program, gl.LINK_STATUS)) throw Error(gl.getProgramInfoLog(program))
+    return program
+  } catch (error) {
+    gl.deleteProgram(program)
+    throw error
+  }
+}
+
+function report(message) {
+  panel.hidden = false
+  $('output').textContent = message
+}
+
+function apply() {
+  try {
+    const expression = run(editor.value + '\n(terrain)')
+    const relief = run('(relief)'), tide = run('(tide)')
+    if (typeof expression !== 'string' || ![relief,tide].every(Number.isInteger))
+      throw Error('Return GLSL text from terrain and integers from relief and tide.')
+    const program = compile(expression)
+    gl.useProgram(program)
+    if (active) gl.deleteProgram(active.program)
+    const uniforms = {}
+    for (const name of ['size','t','offsetX','seed','relief','tide'])
+      uniforms[name] = gl.getUniformLocation(program, name)
+    active = {program, uniforms}
+    gl.uniform1f(uniforms.relief, relief/100)
+    gl.uniform1f(uniforms.tide, tide/100)
+    $('output').textContent = 'Running · relief ' + relief + ' · tide ' + tide
+  } catch (error) {
+    report(error.message)
+  }
+}
+
+function draw(now) {
+  if (!paused) t += Math.min(.1,(now-last)/1000)
+  last = now
+  if (active) {
+    const scale = Math.min(devicePixelRatio, 1400/innerWidth)
+    const w = Math.round(innerWidth*scale), h = Math.round(innerHeight*scale)
+    if (canvas.width !== w || canvas.height !== h) {
+      canvas.width = w
+      canvas.height = h
+      gl.viewport(0,0,w,h)
+    }
+    const u = active.uniforms
+    gl.uniform2f(u.size,w,h)
+    gl.uniform1f(u.t,t)
+    gl.uniform1f(u.offsetX,offsetX)
+    gl.uniform1f(u.seed,seed)
+    gl.drawArrays(gl.TRIANGLES,0,3)
+  }
+  requestAnimationFrame(draw)
+}
+
+canvas.onpointerdown = e => canvas.setPointerCapture(e.pointerId)
+canvas.onpointermove = e => {
+  if (canvas.hasPointerCapture(e.pointerId)) offsetX -= e.movementX/innerHeight
+}
+$('#edit').onclick = () => panel.hidden = !panel.hidden
+$('#pause').onclick = e => e.target.textContent = (paused = !paused) ? 'Resume' : 'Pause'
+$('#seed').onclick = () => seed++
+$('#reset').onclick = () => { editor.value = editor.defaultValue; apply() }
+$('#apply').onclick = apply
+editor.onkeydown = e => {
+  if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) apply()
+}
+try {
+  if (!gl) throw Error('WebGL 2 required')
+  template = await (await fetch('./landscape.glsl')).text()
+  run = await interpreter()
+  apply()
+  requestAnimationFrame(draw)
+} catch (error) { report(error.message) }
