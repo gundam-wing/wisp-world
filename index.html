@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="icon" href="data:,">
+<title>Wisp World · Caldera</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#100f24;color:ivory;font:13px monospace}
+canvas{position:fixed;inset:0;width:100%;height:100%;touch-action:none;cursor:grab}
+header,footer,section{position:fixed;left:4vw;right:4vw;display:flex;align-items:center;gap:12px}
+header{top:5vh;letter-spacing:3px}
+header b{margin-right:auto}
+footer{bottom:5vh}
+button,section{color:inherit;background:#100f24de;border:1px solid #ffffff45;border-radius:12px;padding:12px 18px;font:inherit}
+button{cursor:pointer}
+button:hover{border-color:white}
+#apply{background:#ffbe91;color:#26152b}
+section{display:block;bottom:max(16vh,84px);max-height:calc(100dvh - 100px);overflow:auto;left:auto;width:min(420px,92vw);padding:20px}
+[hidden]{display:none}
+textarea{width:100%;background:transparent;color:#ffc399;border:none;font:14px/1.65 monospace;margin:14px 0;resize:vertical}
+output{display:block;color:#ffdab9;white-space:pre-wrap;max-height:14vh;overflow:auto;margin-top:10px}
+h1{font:normal clamp(36px,6vw,90px) Georgia;margin:0 auto 0 0}
+@media(max-width:600px){header{letter-spacing:1px}footer{gap:6px}button{padding:10px}small{display:none}}
+</style>
+<canvas aria-label="Animated mountain lake at sunset"></canvas>
+<header><b>◈ WISP WORLD</b><small>DRAG TO EXPLORE</small><button id="pause">Pause</button></header>
+<section hidden>
+<strong>World program · Wisp</strong>
+<textarea spellcheck="false" rows="8" aria-label="World program">(defun peaks (n) (* n 2))
+
+(defun terrain ()
+  "ridge(x) + 0.08*sin(x*6.0+t)")
+
+(defun relief () (peaks 42))
+(defun tide () 35)</textarea>
+<button id="apply">Run ⌘/Ctrl ↵</button>
+<button id="reset">Reset</button>
+<output role="status"></output>
+</section>
+<footer><h1>Caldera</h1><button id="seed">New seed</button><button id="edit">λ Edit</button></footer>
+<script type="module" src="./world.js"></script>
+</html>
