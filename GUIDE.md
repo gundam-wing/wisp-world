@@ -1,6 +1,6 @@
 # Caldera
 
-Run `sh setup.sh`, then `python3 -m http.server 8111 --bind 127.0.0.1` from the repository root on Linux with Python 3, curl and sha256sum. Open http://127.0.0.1:8111 in a WebGL 2 browser. Drag to pan, change seed to regenerate mountains, or pause time while editing.
+Run `sh setup.sh`, then `python3 -m http.server 8111 --bind 127.0.0.1` from the repository root on Linux with Python 3 and sha256sum. Open http://127.0.0.1:8111 in a WebGL 2 browser. Drag to pan, change seed to regenerate mountains, or pause time while editing.
 
 ## World programs
 
@@ -58,7 +58,7 @@ This is defense in depth for local experiments. The worker shares the page origi
 
 ## Dependencies and tests
 
-Setup checks the [Wisp playground](https://mbrock.github.io/wisp/) binary hash before rewriting its memory section with limit.py. Review any upstream changes before updating the pin. [Wisp](https://github.com/mbrock/wisp) uses AGPL-3.0-or-later. Review licensing and corresponding source obligations before distribution or hosting.
+Setup runs offline. It checks the SHA-256 of the bundled Wisp binary before applying the memory cap to a temporary copy. See [runtime provenance](vendor/wisp/NOTICE.txt). To upgrade, review the upstream source and update the binary, notice, license and checksum together. Run setup, the Node tests and the Chromium smoke test before merging. [Wisp](https://github.com/mbrock/wisp) uses AGPL-3.0-or-later. Review licensing and corresponding source obligations before distribution or hosting.
 
 After setup, run `node shader.test.mjs && node compiler.test.mjs && node live.test.mjs` with Node 22.12+ for compiler tests. With Playwright installed and the local server running, run `node smoke.cjs` for Chromium integration tests. Set CHROMIUM to use a system browser.
 

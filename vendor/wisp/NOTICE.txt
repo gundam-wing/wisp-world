@@ -1,0 +1,15 @@
+Wisp by mbrock and contributors, GNU AGPL v3 or later. See COPYING.
+
+This repository pins the upstream playground binary downloaded on 2026-12-22
+at approximately 19:57 UTC from https://mbrock.github.io/wisp/dist/wisp.wasm.
+The successful upstream Pages build at that time was for revision
+82384a22ace14907f26fecf56e3c988f5e442439.
+
+Source and upstream build instructions
+https://github.com/mbrock/wisp/tree/82384a22ace14907f26fecf56e3c988f5e442439
+https://github.com/mbrock/wisp/archive/82384a22ace14907f26fecf56e3c988f5e442439.tar.gz
+
+The packaged runtime is modified by Caldera's limit.py to cap Wasm memory
+at 64 MiB. The original binary remains unchanged under vendor/wisp.
+Caldera source and modification scripts
+https://github.com/gundam-wing/wisp-world

@@ -28,6 +28,7 @@ jobs:
           cp -R lisp worlds _site/
           mkdir -p _site/runtime/dist
           cp runtime/dist/wisp.wasm _site/runtime/dist/
+          cp runtime/COPYING runtime/NOTICE.txt runtime/limit.py _site/runtime/
       - uses: actions/upload-pages-artifact@v3
         with:
           path: _site
