@@ -36,3 +36,20 @@ test('repeated edits keep compiling in the same heap', async () => {
   for (let i=0; i<30; i++)
     assert.equal((await run('(defun tide () '+i+')')).tide,i)
 })
+test('ordinary errors are rejections and keep the same heap', async () => {
+  await run('(defun retained () 43)')
+  for (const [source, expected] of [
+    ['12345 ))) (defun tide () 7)', /parentheses/],
+    ['(missing-top)', /MISSING-TOP/],
+    ['(defun terrain () (riddge "x"))', /RIDDGE/],
+    ['(defun terrain () (wave "x" 6))', /ARGUMENT-COUNT/],
+    ['(defun terrain () nil)', /Wrong type/],
+    ["(defun terrain () '(1 2))", /Wrong type/],
+    ['(defun terrain () 10001)', /10000/],
+    ['(defun terrain () (- 0 1))', /10000/]
+  ]) {
+    await assert.rejects(run(source), expected)
+    assert.ok(reply.rejected && reply.rejected.length <= 512)
+  }
+  assert.equal((await run("(defun tide () (+ (retained) (length '(1 2))))")).tide,45)
+})

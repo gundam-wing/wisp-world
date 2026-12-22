@@ -1,6 +1,6 @@
 #!/bin/sh
 set -eu
-mkdir -p runtime/lib runtime/dist
+mkdir -p runtime/dist
 cd runtime
 while read -r hash file; do
   curl -fsSL "https://mbrock.github.io/wisp/$file" -o "$file.tmp"

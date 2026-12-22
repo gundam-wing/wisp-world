@@ -81,6 +81,8 @@
      (if (and stack (not (tail stack)) (eq? (head (head stack)) expected))
          (list (second (head stack)) budget)
          "Invalid shader result"))
+    ((and (integer? (head code)) (or (< (head code) 0) (> (head code) 10000)))
+     "Shader integers must be between 0 and 10000")
     (t (let* ((op (head code)) (text (literal op)))
          (if text
              (execute (tail code) (cons (list 'scalar text 0) stack)

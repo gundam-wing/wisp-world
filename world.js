@@ -59,7 +59,7 @@ function report(message) {
 async function apply() {
   if (busy) return
   busy = true
-  $('#apply').disabled = $('#reset').disabled = true
+  $('#apply').disabled = $('#restart').disabled = $('#reset').disabled = true
   $('output').textContent = 'Evaluating…'
   try {
     const world = await evaluate(paths.map(path => files[path]))
@@ -78,7 +78,7 @@ async function apply() {
     report(error.message)
   } finally {
     busy = false
-    $('#apply').disabled = $('#reset').disabled = false
+    $('#apply').disabled = $('#restart').disabled = $('#reset').disabled = false
   }
 }
 
@@ -110,6 +110,7 @@ canvas.onpointermove = e => {
 $('#edit').onclick = () => panel.hidden = !panel.hidden
 $('#pause').onclick = e => e.target.textContent = (paused = !paused) ? 'Resume' : 'Pause'
 $('#seed').onclick = () => seed++
+$('#restart').onclick = () => { reset(); apply() }
 $('#reset').onclick = () => {
   reset()
   files = {...originals}

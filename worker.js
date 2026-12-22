@@ -1,4 +1,4 @@
-import {runtime} from './runtime.js'
+import {runtime, Rejected} from './runtime.js'
 
 async function boot() {
   const module = await WebAssembly.compileStreaming(fetch('./runtime/dist/wisp.wasm'))
@@ -11,6 +11,7 @@ async function boot() {
 }
 
 const ready = boot()
+ready.then(() => self.postMessage({ready:true}), error => self.postMessage({error:error.message}))
 self.onmessage = async ({data}) => {
   try {
     const compile = await ready
@@ -21,6 +22,7 @@ self.onmessage = async ({data}) => {
       self.postMessage({result:{terrain,sky,relief,tide}})
     }
   } catch (error) {
+    if (error instanceof Rejected) return self.postMessage({rejected:error.message})
     self.postMessage({error: error.message.slice(0,160)})
   }
 }

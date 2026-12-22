@@ -24,20 +24,20 @@ Ordinary Wisp calculations run when you submit. Shader constructors build vector
 
 | Constructors | Inputs | Result |
 | --- | --- | --- |
-| sin, cos, abs, floor, fract, ridge, noise | scalar | scalar |
-| add, sub, mul, div, min, max | two scalars | scalar |
+| sin, cos, gpu-abs, gpu-floor, fract, ridge, noise | scalar | scalar |
+| add, sub, mul, div, gpu-min, gpu-max | two scalars | scalar |
 | mix | two scalars and interpolation amount | scalar |
 | point | two scalars | vec2 |
-| length | vec2 | scalar |
+| gpu-length | vec2 | scalar |
 | dot | two vec2 values | scalar |
 | rgb | three scalars | color |
 | blend | two colors and interpolation amount | color |
 
-Division replaces near-zero denominators with 0.0001. Sky channels are clamped to 0–1. Arithmetic can still overflow. The compiler limits expression depth to 16 and total cost to 96 nodes with extra charges for ridge and noise.
+Division clamps the magnitude of near-zero denominators to 0.0001, preserving negative signs. Sky channels are clamped to 0–1. Arithmetic can still overflow. The compiler limits expression depth to 16 and total cost to 96 nodes with extra charges for ridge and noise.
 
 ## Editing the language
 
-The file picker switches between four in-memory buffers. Run evaluates all four in order. Reset all discards every edit and starts a new heap.
+The file picker switches between four in-memory buffers. Run evaluates all four in order. Restart heap clears bindings and reruns all current edits. Reset all discards every edit and starts a new heap.
 
 1. **lisp/compiler.wisp** defines the defprimitive macro, checks expression types, removes redundant multiplication by one and addition of zero, then emits postfix instructions.
 2. **lisp/primitives.wisp** declares constructors. Each signature lists the result first, followed by operand types. For example, `(defprimitive scale (a b) (scalar scalar scalar) "mul")` creates an alias for multiplication.
@@ -50,9 +50,9 @@ The editable Wisp compiler emits separate terrain and sky instruction vectors an
 
 ## Isolation and limits
 
-One worker instantiates the same compiled Wasm module twice with separate memories and host imports. runtime.js decodes the world output, then reconstructs integers, byte strings and quoted lists in the backend heap. Guest text never enters the trusted reader. The JavaScript host passes validated output to WebGL. Host imports trap except for discarded diagnostic writes. There is no JS object bridge. Setup caps Wasm linear memory at 64 MiB per instance (128 MiB combined maximum). Source is limited to 8192 UTF-16 units per file, evaluation to 8 million steps per call and the worker to four seconds per request including initialization. The bounded result decoder accepts only integers, short strings and small vectors. No user source is spliced into GLSL.
+One worker instantiates the same compiled Wasm module twice with separate memories and host imports. runtime.js decodes the world output, then reconstructs integers, byte strings and quoted lists in the backend heap. Guest text never enters the trusted reader. The JavaScript host passes validated output to WebGL. Host imports trap except for diagnostic writes captured in a 512-byte buffer. There is no JS object bridge. Setup caps Wasm linear memory at 64 MiB per instance (128 MiB combined maximum). Source is limited to 8192 UTF-16 units per file, evaluation to 8 million steps per call and worker startup to 30 seconds and execution to four seconds per request. The bounded result decoder accepts only integers, short strings and small vectors. No user source is spliced into GLSL.
 
-Runs share Wisp definitions. Deleting a definition from a buffer does not unbind it until reset. Failed shader validation keeps the previous view but can change definitions. Validation errors preserve both heaps. Worker failures discard both heaps. Reset starts a clean worker with the example. Reload clears the session.
+Runs share Wisp definitions. Deleting a definition from a buffer does not unbind it until Restart heap or Reset all. Failed shader validation keeps the previous view but can change definitions. Validation errors preserve both heaps. Worker failures discard both heaps. Reset starts a clean worker with the example. Reload clears the session.
 
 This is defense in depth for local experiments. The worker shares the page origin. The page CSP does not govern the worker script's own network access. The memory limit excludes browser and GPU allocations. Shader compilation and rendering still run on the browser graphics stack. Use a dedicated origin with restrictive response headers and independent security review before hosting arbitrary third-party programs.
 
@@ -60,4 +60,6 @@ This is defense in depth for local experiments. The worker shares the page origi
 
 Setup checks the [Wisp playground](https://mbrock.github.io/wisp/) binary hash before rewriting its memory section with limit.py. Review any upstream changes before updating the pin. [Wisp](https://github.com/mbrock/wisp) uses AGPL-3.0-or-later. Review licensing and corresponding source obligations before distribution or hosting.
 
-After setup, run `node shader.test.mjs && node compiler.test.mjs` with Node 22.12+ for compiler tests. With Playwright installed and the local server running, run `node smoke.cjs` for Chromium integration tests. Set CHROMIUM to use a system browser.
+After setup, run `node shader.test.mjs && node compiler.test.mjs && node live.test.mjs` with Node 22.12+ for compiler tests. With Playwright installed and the local server running, run `node smoke.cjs` for Chromium integration tests. Set CHROMIUM to use a system browser.
+
+The page CSP keeps WebAssembly compilation off the main thread. When setting HTTP headers, allow the worker script to compile Wasm with `script-src 'self' 'wasm-unsafe-eval'` and fetch local assets with `connect-src 'self'`. Keep the document policy separate.

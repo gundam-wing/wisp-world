@@ -37,3 +37,25 @@ test('signed Wisp integers, shared budget and RGB signatures', () => {
   assert.match(backend.compile([[0],[1,1,1,'blend'],1,1]), /operands/)
   assert.equal(compile([10000]).terrain,'10000.0')
 })
+
+test('allocation and constructor failures stop before evaluation', async t => {
+  const module = new WebAssembly.Module(readFileSync('runtime/dist/wisp.wasm'))
+  const buffer = new ArrayBuffer(1024)
+  const zap = 0x88000003
+  new DataView(buffer).setUint32(0,zap,true)
+  const api = {
+    memory:{buffer}, wisp_sys_zap:{value:0}, wisp_sys_nil:{value:4},
+    wisp_heap_init:() => 1, wisp_heap_tidy:() => 1,
+    wisp_alloc:() => 0, wisp_free_n:() => {}, wisp_read:() => 1,
+    wisp_cons:() => zap, wisp_heap_v08_new:() => zap,
+    wisp_run_init:() => assert.fail('executed an invalid form')
+  }
+  t.mock.method(WebAssembly,'instantiate',async () => ({exports:api}))
+  const instance = await runtime(module,4096)
+  assert.throws(() => instance.load('abc'), /allocation failed/)
+  assert.equal(new DataView(buffer).getUint32(0,true),zap)
+  api.wisp_alloc = () => 128
+  assert.throws(() => instance.compile([0,0,1,2]), /heap exhausted/)
+  assert.throws(() => instance.compile([0,0,1,'x']), /heap exhausted/)
+  assert.equal(new Uint8Array(buffer)[129],0)
+})

@@ -22,7 +22,7 @@ float ridge(float x) {
   }
   return h;
 }
-float safeDiv(float a, float b) { return a / (abs(b)<0.0001 ? 0.0001 : b); }
+float safeDiv(float a, float b) { return a / (abs(b)<0.0001 ? (b < 0.0 ? -0.0001 : 0.0001) : b); }
 float terrain(float x) { return EXPRESSION; }
 
 void main(){

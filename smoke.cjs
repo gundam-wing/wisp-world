@@ -18,7 +18,7 @@ async function smoke() {
     for (const [code, expected] of [
       [src.replace('(ridge "x")', '"raw-glsl"'), /Wrong type/],
       [src.replace('(ridge "x")', '(point 2 3)'), /Wrong type/],
-      [src.replace('(ridge "x")', '(length (point "x" "t"))'), /Running/],
+      [src.replace('(ridge "x")', '(gpu-length (point "x" "t"))'), /Running/],
       [src.replace('35','300'), /integers/],
       [src.replace('(ridge "x")', '(vector "constructor" 1)'), /Wrong type/],
       [src.replace('(ridge "x")', '(add (add (ridge 1) (ridge 2)) (add (ridge 3) (ridge 4)))'), /complex/],
@@ -39,9 +39,13 @@ async function smoke() {
     assert.match(await status(), /Running · relief 77/)
     await page.selectOption("#file", "worlds/caldera.wisp")
     assert.equal(await page.inputValue("textarea"), src)
+    await page.locator('#restart').evaluate(button => button.click())
+    await page.waitForFunction(() => !document.querySelector('#apply').disabled)
+    assert.match(await status(), /Running · relief 77/)
+    assert.equal(await page.inputValue('textarea'), src)
     // Simulate an unresponsive worker without hanging a browser process.
     await page.route('**/worker.js', route => route.fulfill({
-      contentType: 'application/javascript', body: 'self.onmessage = () => {}'
+      contentType: 'application/javascript', body: 'self.onmessage = () => {}; self.postMessage({ready:true})'
     }), {times:1})
     await page.locator('#reset').evaluate(button => button.click())
     await page.waitForFunction(() => !document.querySelector('section').inert && !document.querySelector('#apply').disabled)

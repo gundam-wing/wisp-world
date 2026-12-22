@@ -4,7 +4,12 @@
      (list (quote ,signature) ,opcode (list ,@params))))
 
 (defun shader-type (node)
-  (if (list? node) (head (head node))
+  (if (list? node)
+      (if (and (eq? (length node) 3)
+               (list? (head node)) (head node)
+               (string? (second node)) (list? (third node)))
+          (head (head node))
+          'invalid)
       (if (integer? node) 'scalar
           (if (or (equal? node "x") (equal? node "t")) 'scalar 'invalid))))
 
