@@ -22,6 +22,7 @@ float ridge(float x) {
   }
   return h;
 }
+float safeDiv(float a, float b) { return a / (abs(b)<0.0001 ? (b < 0.0 ? -0.0001 : 0.0001) : b); }
 float terrain(float x) { return EXPRESSION; }
 
 void main(){
@@ -34,7 +35,7 @@ void main(){
     x += ripple*.055;
   }
   float d = length(vec2(x-.09,y-.235));
-  vec3 sky = mix(vec3(1.,.55,.34),vec3(.13,.10,.32),smoothstep(.09,.69,y));
+  vec3 sky = mix(vec3(1.,.55,.34),clamp(SKY_COLOR, 0., 1.),smoothstep(.09,.69,y));
   sky += vec3(.38,.21,.06)*exp(-5.*d);
   sky += step(.998,hash(floor(vec2(x,y)*420.)))*smoothstep(.27,.6,y);
   vec3 c = mix(vec3(1.,.91,.63),sky,smoothstep(.129,.131,d));

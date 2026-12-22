@@ -1,0 +1,103 @@
+; Trusted GPU policy. Each row is opcode, cost, GLSL spelling, result,
+; and input types in stack order (last argument first).
+(defun instructions ()
+  '(("add"    1 "+"       scalar scalar scalar)
+    ("sub"    1 "-"       scalar scalar scalar)
+    ("mul"    1 "*"       scalar scalar scalar)
+    ("div"    1 "safeDiv" scalar scalar scalar)
+    ("sin"    1 "sin"     scalar scalar)
+    ("cos"    1 "cos"     scalar scalar)
+    ("abs"    1 "abs"     scalar scalar)
+    ("fract"  1 "fract"   scalar scalar)
+    ("floor"  1 "floor"   scalar scalar)
+    ("min"    1 "min"     scalar scalar scalar)
+    ("max"    1 "max"     scalar scalar scalar)
+    ("mix"    1 "mix"     scalar scalar scalar scalar)
+    ("ridge" 25 "ridge"   scalar scalar)
+    ("noise"  4 "noise"   scalar scalar)
+    ("point"  1 "vec2"    vec2 scalar scalar)
+    ("length" 1 "length"  scalar vec2)
+    ("dot"    1 "dot"     scalar vec2 vec2)
+    ("rgb"    1 "vec3"    color scalar scalar scalar)
+    ("blend"  1 "mix"     color scalar color color)))
+
+(defun lookup-op (name rows)
+  (if rows
+      (if (equal? name (head (head rows))) (head rows)
+          (lookup-op name (tail rows)))
+      nil))
+
+(defun digit (n digits)
+  (if (eq? n 0) (head digits) (digit (- n 1) (tail digits))))
+
+(defun decimal (n)
+  (string-append
+    (if (< n 10) "" (decimal (/ n 10)))
+    (digit (mod n 10) '("0" "1" "2" "3" "4" "5" "6" "7" "8" "9"))))
+
+(defun arguments-text (args)
+  (if (tail args)
+      (string-append (head args) ", " (arguments-text (tail args)))
+      (head args)))
+
+(defun glsl (name args)
+  (if (or (equal? name "+") (equal? name "-") (equal? name "*"))
+      (string-append "(" (head args) " " name " " (second args) ")")
+      (string-append name "(" (arguments-text args) ")")))
+
+; Stack entries are (type text depth). Only table spellings reach glsl.
+(defun consume (signature stack args depth)
+  (cond
+    ((> depth 16) "Shader too complex")
+    ((not signature) (list stack args depth))
+    ((or (not stack) (not (eq? (head signature) (head (head stack)))))
+     "Invalid shader operands")
+    (t (let ((item (head stack)))
+         (consume (tail signature) (tail stack) (cons (second item) args)
+                  (if (> depth (third item)) depth (+ 1 (third item))))))))
+
+(defun apply-op (row code stack budget expected)
+  (if row
+      (let* ((signature (tail (tail (tail row))))
+             (values (consume (tail signature) stack nil 1)))
+        (if (string? values) values
+            (execute code
+              (cons (list (head signature) (glsl (third row) (second values))
+                          (third values)) (head values))
+              (- budget (second row)) expected)))
+      "Unknown shader instruction"))
+
+(defun literal (op)
+  (cond
+    ((and (integer? op) (not (< op 0)) (< op 10001)) (string-append (decimal op) ".0"))
+    ((equal? op "x") "x")
+    ((equal? op "t") "t")
+    (t nil)))
+
+(defun execute (code stack budget expected)
+  (cond
+    ((< budget 0) "Shader too complex")
+    ((not code)
+     (if (and stack (not (tail stack)) (eq? (head (head stack)) expected))
+         (list (second (head stack)) budget)
+         "Invalid shader result"))
+    ((and (integer? (head code)) (or (< (head code) 0) (> (head code) 10000)))
+     "Shader integers must be between 0 and 10000")
+    (t (let* ((op (head code)) (text (literal op)))
+         (if text
+             (execute (tail code) (cons (list 'scalar text 0) stack)
+                      (- budget 1) expected)
+             (apply-op (lookup-op op (instructions)) (tail code) stack budget expected))))))
+
+(defun percent (n) (and (integer? n) (not (< n 0)) (< n 201)))
+
+(defun backend (terrain sky relief tide)
+  (cond
+    ((or (equal? terrain "type-error") (equal? sky "type-error")) "Wrong type in Wisp shader")
+    ((not (and (list? terrain) (list? sky))) "Invalid instruction stream")
+    ((not (and (percent relief) (percent tide))) "Relief and tide must be integers from 0 to 200")
+    (t (let ((ground (execute terrain nil 96 'scalar)))
+         (if (string? ground) ground
+             (let ((air (execute sky nil (second ground) 'color)))
+               (if (string? air) air
+                   (vector (head ground) (head air) relief tide))))))))
