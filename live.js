@@ -18,6 +18,7 @@ export function evaluate(files) {
     worker.onmessage = ({data}) => {
       clearTimeout(timer)
       if (data.error) fail(data.error)
+      else if (data.rejected) reject(Error(data.rejected))
       else resolve(data.result)
     }
     worker.postMessage(files)

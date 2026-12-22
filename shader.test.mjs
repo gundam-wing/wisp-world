@@ -1,9 +1,17 @@
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
-import {compileWorld} from './shader.js'
+import {readFileSync} from 'node:fs'
+import {runtime} from './runtime.js'
+
+const backend = await runtime(new WebAssembly.Module(readFileSync('runtime/dist/wisp.wasm')),4096)
+backend.load(readFileSync('backend.wisp','utf8'))
 
 const sky = [1,0,1,'rgb']
-const compile = code => compileWorld([code,sky,100,50])
+function compile(code) {
+  const result = backend.compile([code,sky,100,50])
+  if (typeof result === 'string') throw Error(result)
+  return {terrain:result[0],sky:result[1]}
+}
 test('typed vectors, operand order and palette', () => {
   const result = compile(['x','t',2,'mul','point','length'])
   assert.equal(result.terrain,'length(vec2(x, (t * 2.0)))')
@@ -12,11 +20,20 @@ test('typed vectors, operand order and palette', () => {
 })
 test('untrusted streams cannot bypass signatures or inject GLSL', () => {
   for (const bad of ['x;', ['constructor'], ['sin'], [0,1,'sin'], [1,1,'dot'],
-    ['__proto__'], [NaN], [Infinity], [10001], sky, null, ['x;discard;'], [[1]]])
-    assert.throws(() => compile(bad))
+    ['__proto__'], [NaN], [Infinity], [10001], sky, null, ['x;discard;'], ['") (backend'], ['x\0'], [2147483647], [[1]]])
+    assert.throws(() => compile(bad), JSON.stringify(bad))
 })
 test('bound depth and expensive noise work', () => {
   assert.throws(() => compile(['x',...Array(17).fill('abs')]), /complex/)
   const pair = [0,'ridge',1,'ridge','add']
   assert.throws(() => compile([...pair,...pair,'add']), /complex/)
+})
+test('signed Wisp integers, shared budget and RGB signatures', () => {
+  for (const bad of [201,0x7fffffff,'x',[1]])
+    assert.match(backend.compile([[0],sky,bad,0]), /integers/)
+  const ridge = [1,'ridge']
+  const ground = [...ridge,...ridge,'add',...ridge,'add']
+  assert.match(backend.compile([ground,[...ridge,1,0,'rgb'],1,1]), /complex/)
+  assert.match(backend.compile([[0],[1,1,1,'blend'],1,1]), /operands/)
+  assert.equal(compile([10000]).terrain,'10000.0')
 })

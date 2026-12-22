@@ -1,4 +1,3 @@
-import {compileWorld} from './shader.js'
 import {evaluate, reset} from './live.js'
 
 const $ = selector => document.querySelector(selector)
@@ -63,7 +62,7 @@ async function apply() {
   $('#apply').disabled = $('#reset').disabled = true
   $('output').textContent = 'Evaluating…'
   try {
-    const world = compileWorld(await evaluate(paths.map(path => files[path])))
+    const world = await evaluate(paths.map(path => files[path]))
     const {relief,tide} = world
     const program = compile(world)
     gl.useProgram(program)
