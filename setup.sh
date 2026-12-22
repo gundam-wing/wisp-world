@@ -8,5 +8,5 @@ while read -r hash file; do
   python3 ../limit.py "$file.tmp"
   mv "$file.tmp" "$file"
 done <<'HASHES'
-c31cba73f4afb93765541d852c4af5bc969e728a5ff8e9eed42b28043c8c1725  dist/wisp.wasm
+bd40b0d43a523a11e5156ff1d273d15f0a51d579fa53a1cf583ef6c2a4d6c082  dist/wisp.wasm
 HASHES
