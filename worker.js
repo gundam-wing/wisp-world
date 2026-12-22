@@ -1,5 +1,3 @@
-import {prelude} from './shader.js'
-
 async function boot() {
   const module = await WebAssembly.compileStreaming(fetch('./runtime/dist/wisp.wasm'))
   const imports = {dom: {}, wasi_snapshot_preview1: {}}
@@ -32,11 +30,11 @@ async function boot() {
     if (value === zap) throw Error('Wisp evaluation failed or exceeded step limit')
     return value
   }
-  evaluate(prelude+'\n0')
-  return source => {
+  return files => {
+    if ((api.wisp_heap_tidy(heap) >>> 0) === zap) throw Error("Wisp heap exhausted")
     let remaining = 160
     function decode(value, depth = 0) {
-      if (--remaining < 0 || depth > 18) throw Error('Result too complex')
+      if (--remaining < 0 || depth > 2) throw Error('Result too complex')
       if (value < 0x80000000) return value
       // Only Wisp byte strings and vectors can cross the boundary.
       if (value >>> 27 === 0x1a) {
@@ -47,14 +45,16 @@ async function boot() {
       }
       if (value >>> 27 === 0x19) {
         const n = api.wisp_heap_get_v32_len(heap,value) >>> 0
-        if (n > 4) throw Error('Vector too long')
+        if (n > (depth === 0 ? 4 : 96)) throw Error('Vector too long')
         const ptr = api.wisp_heap_get_v32_ptr(heap,value)
         return Array.from(new Uint32Array(api.memory.buffer,ptr,n), x => decode(x,depth+1))
       }
       throw Error('Invalid Wisp result')
     }
-    if (evaluate(source+'\n12345') !== 12345) throw Error('Check parentheses')
-    return decode(evaluate('(vector (terrain) (sky) (relief) (tide))'))
+    for (const source of files) {
+      if (evaluate(source+'\n12345') !== 12345) throw Error('Check parentheses')
+    }
+    return decode(evaluate('(compile-world)'))
   }
 }
 

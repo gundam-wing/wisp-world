@@ -4,8 +4,8 @@ export function reset() {
   worker = undefined
 }
 
-export function evaluate(source) {
-  if (source.length > 8192 || source.includes('\0')) throw Error('Invalid source or over 8192 characters')
+export function evaluate(files) {
+  if (files.length !== 4 || files.some(source => source.length > 8192 || source.includes('\0'))) throw Error('Invalid source or over 8192 characters')
   worker ??= new Worker('./worker.js', {type:'module'})
   return new Promise((resolve,reject) => {
     function fail(message) {
@@ -20,6 +20,6 @@ export function evaluate(source) {
       if (data.error) fail(data.error)
       else resolve(data.result)
     }
-    worker.postMessage(source)
+    worker.postMessage(files)
   })
 }

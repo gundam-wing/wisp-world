@@ -6,6 +6,22 @@ const canvas = $('canvas')
 const gl = canvas.getContext('webgl2')
 const editor = $('textarea')
 const panel = $('section')
+const picker = $('#file')
+const paths = ['lisp/compiler.wisp','lisp/primitives.wisp','lisp/library.wisp','worlds/caldera.wisp']
+let originals, files
+
+async function read(path) {
+  const response = await fetch(path)
+  if (!response.ok) throw Error('Could not load ' + path)
+  return response.text()
+}
+
+function showFile() {
+  editor.value = files[picker.value]
+  editor.scrollTop = 0
+}
+editor.oninput = () => { files[picker.value] = editor.value }
+picker.onchange = showFile
 let active, template, busy
 let t = 0, last = performance.now(), paused = false, offsetX = 0, seed = 17
 
@@ -47,7 +63,7 @@ async function apply() {
   $('#apply').disabled = $('#reset').disabled = true
   $('output').textContent = 'Evaluating…'
   try {
-    const world = compileWorld(await evaluate(editor.value))
+    const world = compileWorld(await evaluate(paths.map(path => files[path])))
     const {relief,tide} = world
     const program = compile(world)
     gl.useProgram(program)
@@ -95,14 +111,26 @@ canvas.onpointermove = e => {
 $('#edit').onclick = () => panel.hidden = !panel.hidden
 $('#pause').onclick = e => e.target.textContent = (paused = !paused) ? 'Resume' : 'Pause'
 $('#seed').onclick = () => seed++
-$('#reset').onclick = () => { reset(); editor.value = editor.defaultValue; apply() }
+$('#reset').onclick = () => {
+  reset()
+  files = {...originals}
+  showFile()
+  apply()
+}
 $('#apply').onclick = apply
 editor.onkeydown = e => {
-  if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) apply()
+  if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
+    e.preventDefault()
+    apply()
+  }
 }
 try {
   if (!gl) throw Error('WebGL 2 required')
-  template = await (await fetch('./landscape.glsl')).text()
+  template = await read('./landscape.glsl')
+  originals = Object.fromEntries(await Promise.all(paths.map(async path => [path, await read(path)])))
+  files = {...originals}
+  showFile()
+  panel.inert = false
   apply()
   requestAnimationFrame(draw)
 } catch (error) { report(error.message) }

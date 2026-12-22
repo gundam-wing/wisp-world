@@ -9,34 +9,41 @@ const signatures = {
 const operators = {add: '+', sub: '-', mul: '*'}
 const aliases = {point: 'vec2', rgb: 'vec3', blend: 'mix', div: 'safeDiv'}
 
-// Wisp computes ordinary numbers and builds shader expressions as vectors.
-export const prelude = Object.entries(signatures).map(([name,[types]]) => {
-  const args = ['a','b','c'].slice(0,types.length).join(' ')
-  return `(defun ${name} (${args}) (vector "${name}" ${args}))`
-}).join('\n')
-
 export function compileWorld(result) {
   if (!Array.isArray(result) || result.length !== 4) throw Error('Expected four world values')
   const [terrain, sky, relief, tide] = result
   if (![relief,tide].every(n => Number.isInteger(n) && n >= 0 && n <= 200))
     throw Error('Relief and tide must be integers from 0 to 200')
   let budget = 96
-  function emit(node, expected, depth = 0) {
-    if (--budget < 0 || depth > 16) throw Error('Shader too complex')
-    if (expected === 'f') {
-      if (Number.isInteger(node) && node >= 0 && node <= 10000) return node + '.0'
-      if (node === 'x' || node === 't') return node
+  // The worker is untrusted, including its type checker and optimizer.
+  function emit(code, expected) {
+    if (code === 'type-error') throw Error('Wrong type in Wisp shader')
+    if (!Array.isArray(code) || code.length > 96) throw Error('Invalid instruction stream')
+    const stack = []
+    for (const op of code) {
+      budget -= op === 'ridge' ? 25 : op === 'noise' ? 4 : 1
+      if (budget < 0) throw Error('Shader too complex')
+      if (Number.isInteger(op) && op >= 0 && op <= 10000) {
+        stack.push({type:'f', text:op + '.0', depth:0})
+      } else if (op === 'x' || op === 't') {
+        stack.push({type:'f', text:op, depth:0})
+      } else {
+        if (typeof op !== 'string' || !Object.hasOwn(signatures, op))
+          throw Error('Unknown shader instruction')
+        const [types, type] = signatures[op]
+        const args = stack.splice(-types.length)
+        if (args.map(a => a.type).join('') !== types) throw Error('Invalid operands for ' + op)
+        const depth = 1 + Math.max(...args.map(a => a.depth))
+        if (depth > 16) throw Error('Shader too complex')
+        const values = args.map(a => a.text)
+        const text = operators[op]
+          ? '(' + values.join(' ' + operators[op] + ' ') + ')'
+          : (aliases[op] || op) + '(' + values.join(', ') + ')'
+        stack.push({type, text, depth})
+      }
     }
-    if (!Array.isArray(node)) throw Error('Expected a typed shader value or x/t input')
-    const [op,...args] = node
-    if (typeof op !== 'string' || !Object.hasOwn(signatures, op)) throw Error('Unknown shader operation')
-    const [types, output] = signatures[op]
-    if (output !== expected || args.length !== types.length) throw Error('Wrong type or arity for ' + op)
-    if (op === 'ridge') budget -= 24
-    if (op === 'noise') budget -= 3
-    const values = args.map((arg,i) => emit(arg, types[i], depth+1))
-    if (operators[op]) return '(' + values.join(' ' + operators[op] + ' ') + ')'
-    return (aliases[op] || op) + '(' + values.join(', ') + ')'
+    if (stack.length !== 1 || stack[0].type !== expected) throw Error('Invalid shader result')
+    return stack[0].text
   }
   return {terrain: emit(terrain,'f'), sky: emit(sky,'c'), relief, tide}
 }

@@ -1,0 +1,63 @@
+; Each node carries (result input ...), a GPU opcode and its operands.
+(defmacro defprimitive (name params signature opcode)
+  `(defun ,name ,params
+     (list (quote ,signature) ,opcode (list ,@params))))
+
+(defun shader-type (node)
+  (if (list? node) (head (head node))
+      (if (integer? node) 'scalar
+          (if (or (equal? node "x") (equal? node "t")) 'scalar 'invalid))))
+
+(defun check-operands (args types)
+  (if args
+      (and types
+           (check-node (head args) (head types))
+           (check-operands (tail args) (tail types)))
+      (eq? types nil)))
+
+(defun check-node (node expected)
+  (and (eq? (shader-type node) expected)
+       (if (list? node)
+           (check-operands (third node) (tail (head node)))
+           t)))
+
+; Applied bottom-up, before lowering.
+(defun simplify (op args)
+  (if (and (equal? op "mul") (eq? (second args) 1))
+      (head args)
+      (if (and (equal? op "add") (eq? (second args) 0))
+          (head args)
+          nil)))
+
+(defun optimize-args (args)
+  (if args
+      (cons (optimize-shader (head args)) (optimize-args (tail args)))
+      nil))
+
+(defun optimize-shader (node)
+  (if (list? node)
+      (let ((args (optimize-args (third node))))
+        (or (simplify (second node) args)
+            (list (head node) (second node) args)))
+      node))
+
+; Append instructions to a continuation, preserving operand order.
+(defun emit-args (args after)
+  (if args
+      (emit-node (head args) (emit-args (tail args) after))
+      after))
+
+(defun emit-node (node after)
+  (if (list? node)
+      (emit-args (third node) (cons (second node) after))
+      (cons node after)))
+
+(defun compile-shader (node expected)
+  (if (check-node node expected)
+      (apply #'vector (emit-node (optimize-shader node) nil))
+      "type-error"))
+
+(defun compile-world ()
+  (vector (compile-shader (terrain) 'scalar)
+          (compile-shader (sky) 'color)
+          (relief) (tide)))

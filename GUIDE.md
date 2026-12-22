@@ -35,11 +35,24 @@ Ordinary Wisp calculations run when you submit. Shader constructors build vector
 
 Division replaces near-zero denominators with 0.0001. Sky channels are clamped to 0–1. Arithmetic can still overflow. The compiler limits expression depth to 16 and total cost to 96 nodes with extra charges for ridge and noise.
 
+## Editing the language
+
+The file picker switches between four in-memory buffers. Run evaluates all four in order. Reset all discards every edit and starts a new heap.
+
+1. **lisp/compiler.wisp** defines the defprimitive macro, checks expression types, removes redundant multiplication by one and addition of zero, then emits postfix instructions.
+2. **lisp/primitives.wisp** declares constructors. Each signature lists the result first, followed by operand types. For example, `(defprimitive scale (a b) (scalar scalar scalar) "mul")` creates an alias for multiplication.
+3. **lisp/library.wisp** defines wave, pulse and a turbulence macro using the constructors. Add functions and macros here.
+4. **worlds/caldera.wisp** supplies the terrain, sky and numeric controls.
+
+Try replacing `(ridge "x")` in Caldera with `(turbulence "x")`. Edit the second octave in library.wisp and run again. To try a compiler change, edit the final compile-world function to emit 77 instead of (relief). Reset all restores the shipped program.
+
+The worker emits separate terrain and sky instruction vectors and two percentages. For example, `(mul (sin "t") 2)` emits `["t","sin",2,"mul"]`. The renderer in shader.js checks each stack operation, type, cost and final stack shape independently. Extending the language with existing instructions needs only Lisp edits. A new GPU opcode still requires trusted host support. Wisp controls shader expressions within the fixed landscape.glsl rendering pipeline.
+
 ## Isolation and limits
 
-Only the worker runs Wisp. Host imports trap except for discarded diagnostic writes. There is no JS object bridge. Setup caps Wasm linear memory at 64 MiB. Source is limited to 8192 UTF-16 units, evaluation to 8 million steps per call and the worker to four seconds per request including initialization. The bounded result decoder accepts only integers, short strings and small vectors. The main thread checks types and generates GLSL from a fixed vocabulary. No user source is spliced into GLSL.
+Only the worker runs Wisp. Host imports trap except for discarded diagnostic writes. There is no JS object bridge. Setup caps Wasm linear memory at 64 MiB. Source is limited to 8192 UTF-16 units per file, evaluation to 8 million steps per call and the worker to four seconds per request including initialization. The bounded result decoder accepts only integers, short strings and small vectors. The main thread checks types and generates GLSL from a fixed vocabulary. No user source is spliced into GLSL.
 
-Runs share Wisp definitions. Failed shader validation keeps the previous view but can change definitions. Worker failures discard the heap. Reset starts a clean worker with the example. Reload clears the session.
+Runs share Wisp definitions. Deleting a definition from a buffer does not unbind it until reset. Failed shader validation keeps the previous view but can change definitions. Worker failures discard the heap. Reset starts a clean worker with the example. Reload clears the session.
 
 This is defense in depth for local experiments. The worker shares the page origin. The page CSP does not govern the worker script's own network access. The memory limit excludes browser and GPU allocations. Shader compilation and rendering still run on the browser graphics stack. Use a dedicated origin with restrictive response headers and independent security review before hosting arbitrary third-party programs.
 
@@ -47,4 +60,4 @@ This is defense in depth for local experiments. The worker shares the page origi
 
 Setup checks the [Wisp playground](https://mbrock.github.io/wisp/) binary hash before rewriting its memory section with limit.py. Review any upstream changes before updating the pin. [Wisp](https://github.com/mbrock/wisp) uses AGPL-3.0-or-later. Review licensing and corresponding source obligations before distribution or hosting.
 
-Run `node shader.test.mjs` with Node 22.12+ for compiler tests. With Playwright installed and the local server running, run `node smoke.cjs` for Chromium integration tests. Set CHROMIUM to use a system browser.
+After setup, run `node shader.test.mjs && node compiler.test.mjs` with Node 22.12+ for compiler tests. With Playwright installed and the local server running, run `node smoke.cjs` for Chromium integration tests. Set CHROMIUM to use a system browser.

@@ -21,8 +21,10 @@ jobs:
       - name: Assemble static site with verified Wisp runtime
         run: |
           sh setup.sh
+          node compiler.test.mjs
           mkdir _site
           cp index.html worker.js shader.js live.js world.js landscape.glsl _site/
+          cp -R lisp worlds _site/
           mkdir -p _site/runtime/dist
           cp runtime/dist/wisp.wasm _site/runtime/dist/
       - uses: actions/upload-pages-artifact@v3

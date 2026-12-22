@@ -26,23 +26,17 @@ h1{font:normal clamp(36px,6vw,90px) Georgia;margin:0 auto 0 0}
 </style>
 <canvas aria-label="Animated mountain lake at sunset"></canvas>
 <header><b>◈ WISP WORLD</b><small>DRAG TO EXPLORE</small><button id="pause">Pause</button></header>
-<section hidden>
-<strong>World program · Wisp</strong>
-<textarea spellcheck="false" rows="10" maxlength="8192" aria-label="World program">(defun peaks (n) (* n 2))
-
-(defun terrain ()
-  (add (ridge "x")
-    (mul (div 8 100)
-      (sin (add (mul "x" 6) "t")))))
-
-(defun sky ()
-  (rgb (div 13 100) (div 1 10)
-       (div 32 100)))
-
-(defun relief () (peaks 42))
-(defun tide () 35)</textarea>
+<section hidden inert>
+<label>Wisp source
+<select id="file" style="font:inherit;color:inherit;background:#211c35;padding:6px">
+<option value="worlds/caldera.wisp">caldera.wisp</option>
+<option value="lisp/library.wisp">library.wisp</option>
+<option value="lisp/primitives.wisp">primitives.wisp</option>
+<option value="lisp/compiler.wisp">compiler.wisp</option>
+</select></label>
+<textarea spellcheck="false" rows="12" maxlength="8192" aria-label="World program"></textarea>
 <button id="apply">Run ⌘/Ctrl ↵</button>
-<button id="reset">Reset</button>
+<button id="reset">Reset all</button>
 <output role="status"></output>
 </section>
 <footer><h1>Caldera</h1><button id="seed">New seed</button><button id="edit">λ Edit</button></footer>
