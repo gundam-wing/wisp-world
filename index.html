@@ -1,6 +1,7 @@
 <!doctype html>
 <html lang="en">
 <meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; worker-src 'self'; connect-src 'self'; img-src data:; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <link rel="icon" href="data:,">
 <title>Wisp World · Caldera</title>
@@ -16,7 +17,7 @@ button,section{color:inherit;background:#100f24de;border:1px solid #ffffff45;bor
 button{cursor:pointer}
 button:hover{border-color:white}
 #apply{background:#ffbe91;color:#26152b}
-section{display:block;bottom:max(16vh,84px);max-height:calc(100dvh - 100px);overflow:auto;left:auto;width:min(420px,92vw);padding:20px}
+section{display:block;bottom:max(16vh,84px);max-height:calc(100dvh - max(16vh,84px) - 5vh - 56px);overflow:auto;left:auto;width:min(420px,92vw);padding:20px}
 [hidden]{display:none}
 textarea{width:100%;background:transparent;color:#ffc399;border:none;font:14px/1.65 monospace;margin:14px 0;resize:vertical}
 output{display:block;color:#ffdab9;white-space:pre-wrap;max-height:14vh;overflow:auto;margin-top:10px}
@@ -27,10 +28,16 @@ h1{font:normal clamp(36px,6vw,90px) Georgia;margin:0 auto 0 0}
 <header><b>◈ WISP WORLD</b><small>DRAG TO EXPLORE</small><button id="pause">Pause</button></header>
 <section hidden>
 <strong>World program · Wisp</strong>
-<textarea spellcheck="false" rows="8" aria-label="World program">(defun peaks (n) (* n 2))
+<textarea spellcheck="false" rows="10" maxlength="8192" aria-label="World program">(defun peaks (n) (* n 2))
 
 (defun terrain ()
-  "ridge(x) + 0.08*sin(x*6.0+t)")
+  (add (ridge "x")
+    (mul (div 8 100)
+      (sin (add (mul "x" 6) "t")))))
+
+(defun sky ()
+  (rgb (div 13 100) (div 1 10)
+       (div 32 100)))
 
 (defun relief () (peaks 42))
 (defun tide () 35)</textarea>

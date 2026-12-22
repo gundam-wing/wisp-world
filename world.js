@@ -1,14 +1,15 @@
-import {interpreter} from './live.js'
+import {compileWorld} from './shader.js'
+import {evaluate, reset} from './live.js'
 
 const $ = selector => document.querySelector(selector)
 const canvas = $('canvas')
 const gl = canvas.getContext('webgl2')
 const editor = $('textarea')
 const panel = $('section')
-let active, template, run
+let active, template, busy
 let t = 0, last = performance.now(), paused = false, offsetX = 0, seed = 17
 
-function compile(expression) {
+function compile({terrain, sky}) {
   const program = gl.createProgram()
   try {
     for (const [type, source] of [
@@ -17,7 +18,7 @@ function compile(expression) {
         vec2 p = vec2(gl_VertexID == 1 ? 3. : -1., gl_VertexID == 2 ? 3. : -1.);
         gl_Position = vec4(p,0.,1.);
       }`],
-      [gl.FRAGMENT_SHADER, template.replace('EXPRESSION', () => expression)]
+      [gl.FRAGMENT_SHADER, template.replace('EXPRESSION', () => terrain).replace('SKY_COLOR', () => sky)]
     ]) {
       const shader = gl.createShader(type)
       gl.attachShader(program, shader)
@@ -40,13 +41,15 @@ function report(message) {
   $('output').textContent = message
 }
 
-function apply() {
+async function apply() {
+  if (busy) return
+  busy = true
+  $('#apply').disabled = $('#reset').disabled = true
+  $('output').textContent = 'Evaluating…'
   try {
-    const expression = run(editor.value + '\n(terrain)')
-    const relief = run('(relief)'), tide = run('(tide)')
-    if (typeof expression !== 'string' || ![relief,tide].every(Number.isInteger))
-      throw Error('Return GLSL text from terrain and integers from relief and tide.')
-    const program = compile(expression)
+    const world = compileWorld(await evaluate(editor.value))
+    const {relief,tide} = world
+    const program = compile(world)
     gl.useProgram(program)
     if (active) gl.deleteProgram(active.program)
     const uniforms = {}
@@ -58,6 +61,9 @@ function apply() {
     $('output').textContent = 'Running · relief ' + relief + ' · tide ' + tide
   } catch (error) {
     report(error.message)
+  } finally {
+    busy = false
+    $('#apply').disabled = $('#reset').disabled = false
   }
 }
 
@@ -89,7 +95,7 @@ canvas.onpointermove = e => {
 $('#edit').onclick = () => panel.hidden = !panel.hidden
 $('#pause').onclick = e => e.target.textContent = (paused = !paused) ? 'Resume' : 'Pause'
 $('#seed').onclick = () => seed++
-$('#reset').onclick = () => { editor.value = editor.defaultValue; apply() }
+$('#reset').onclick = () => { reset(); editor.value = editor.defaultValue; apply() }
 $('#apply').onclick = apply
 editor.onkeydown = e => {
   if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) apply()
@@ -97,7 +103,6 @@ editor.onkeydown = e => {
 try {
   if (!gl) throw Error('WebGL 2 required')
   template = await (await fetch('./landscape.glsl')).text()
-  run = await interpreter()
   apply()
   requestAnimationFrame(draw)
 } catch (error) { report(error.message) }

@@ -17,12 +17,14 @@ jobs:
       - uses: actions/checkout@v5
         with:
           persist-credentials: false
+      - run: node shader.test.mjs
       - name: Assemble static site with verified Wisp runtime
         run: |
           sh setup.sh
           mkdir _site
-          cp index.html live.js world.js landscape.glsl _site/
-          cp -R runtime _site/
+          cp index.html worker.js shader.js live.js world.js landscape.glsl _site/
+          mkdir -p _site/runtime/dist
+          cp runtime/dist/wisp.wasm _site/runtime/dist/
       - uses: actions/upload-pages-artifact@v3
         with:
           path: _site

@@ -1,18 +1,50 @@
 # Caldera
 
-Run these commands from the repository root on Linux with curl, sha256sum and Python 3.
+Run `sh setup.sh`, then `python3 -m http.server 8111 --bind 127.0.0.1` from the repository root on Linux with Python 3, curl and sha256sum. Open http://127.0.0.1:8111 in a WebGL 2 browser. Drag to pan, change seed to regenerate mountains, or pause time while editing.
 
-    sh setup.sh
-    python3 -m http.server 8111 --bind 127.0.0.1
+## World programs
 
-Visit http://127.0.0.1:8111 in a WebGL 2 browser. Drag across the lake to pan. New seed changes the mountain profiles. Pause freezes time while you edit.
+Choose λ Edit and press Ctrl or Cmd + Enter to run. Old raw GLSL strings are no longer supported. Define four zero-argument functions. Terrain returns a scalar, sky returns the upper sky color, relief and tide return Wisp integer percentages from 0 to 200. For example, try these moving peaks and pulsing sky.
 
-Open λ Edit. Change (peaks 42) to (peaks 75), then press Ctrl or Cmd + Enter. Try replacing the terrain string with "abs(sin(x+t*0.2))*ridge(x)" for moving peaks. The shader provides x (layer coordinate), t (seconds), noise and ridge. Relief and tide return nonnegative integer percentages controlling mountain height and reflected light.
+```lisp
+(defun pulse (speed)
+  (add (div 1 2) (mul (div 1 2) (sin (div "t" speed)))))
 
-Each run evaluates the editor in the same Wisp heap and asks terrain for a GLSL float expression. Only a successfully linked shader replaces the current view. Lisp definitions can still change on a failed run. Reset reruns the starter source. Reload clears the heap. Only run trusted code. Heavy shaders or Wisp programs can stall the tab.
+(defun terrain ()
+  (mix (ridge "x") (noise (mul 3 "x")) (pulse 4)))
 
-## Dependencies and checks
+(defun sky ()
+  (blend (rgb 0 0 0) (rgb 0 (div 1 2) 1) (pulse 6)))
 
-Setup downloads the [Wisp playground](https://mbrock.github.io/wisp/) runtime locally. It verifies SHA-256 hashes before installing each file. If upstream changes, review the new build and retest before updating hashes. [Wisp](https://github.com/mbrock/wisp) uses AGPL-3.0-or-later. Review licensing and corresponding source obligations before distribution or hosting.
+(defun relief () (* 2 55))
+(defun tide () 65)
+```
 
-For the optional smoke test, install Playwright and Chromium, keep the server running and run `node smoke.cjs`. Set CHROMIUM to use a system Chromium executable.
+Ordinary Wisp calculations run when you submit. Shader constructors build vectors describing GPU calculations. For instance, (mul 2 "x") generates per-pixel multiplication. Inputs are "x" (horizontal position), "t" (seconds) and integers 0–10000. Use (div 1 4) for fractions and (sub 0 1) for negative numbers.
+
+| Constructors | Inputs | Result |
+| --- | --- | --- |
+| sin, cos, abs, floor, fract, ridge, noise | scalar | scalar |
+| add, sub, mul, div, min, max | two scalars | scalar |
+| mix | two scalars and interpolation amount | scalar |
+| point | two scalars | vec2 |
+| length | vec2 | scalar |
+| dot | two vec2 values | scalar |
+| rgb | three scalars | color |
+| blend | two colors and interpolation amount | color |
+
+Division replaces near-zero denominators with 0.0001. Sky channels are clamped to 0–1. Arithmetic can still overflow. The compiler limits expression depth to 16 and total cost to 96 nodes with extra charges for ridge and noise.
+
+## Isolation and limits
+
+Only the worker runs Wisp. Host imports trap except for discarded diagnostic writes. There is no JS object bridge. Setup caps Wasm linear memory at 64 MiB. Source is limited to 8192 UTF-16 units, evaluation to 8 million steps per call and the worker to four seconds per request including initialization. The bounded result decoder accepts only integers, short strings and small vectors. The main thread checks types and generates GLSL from a fixed vocabulary. No user source is spliced into GLSL.
+
+Runs share Wisp definitions. Failed shader validation keeps the previous view but can change definitions. Worker failures discard the heap. Reset starts a clean worker with the example. Reload clears the session.
+
+This is defense in depth for local experiments. The worker shares the page origin. The page CSP does not govern the worker script's own network access. The memory limit excludes browser and GPU allocations. Shader compilation and rendering still run on the browser graphics stack. Use a dedicated origin with restrictive response headers and independent security review before hosting arbitrary third-party programs.
+
+## Dependencies and tests
+
+Setup checks the [Wisp playground](https://mbrock.github.io/wisp/) binary hash before rewriting its memory section with limit.py. Review any upstream changes before updating the pin. [Wisp](https://github.com/mbrock/wisp) uses AGPL-3.0-or-later. Review licensing and corresponding source obligations before distribution or hosting.
+
+Run `node shader.test.mjs` with Node 22.12+ for compiler tests. With Playwright installed and the local server running, run `node smoke.cjs` for Chromium integration tests. Set CHROMIUM to use a system browser.
