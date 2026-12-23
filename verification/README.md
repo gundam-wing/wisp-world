@@ -47,3 +47,38 @@ other stays unchanged. The two WASI write functions are exceptions for diagnosti
 These are artifact checks and runtime probes independent of Spock. They do not
 prove the bindings safe for all arguments, bound browser or GPU allocations,
 or verify interpreter semantics.
+
+## Spock experiment on the host boundary
+
+With Spock 0.20.0 on PATH, run `sh setup.sh && sh verification/verify.sh`.
+This includes the worker checks. Spock runs locally, separately from the
+dependency-free artifact tests in Pages.
+
+* **Capabilities.** probe.mjs reads the pinned module's import names and calls
+  each real binding once. The template fixes the policy independently of the
+  observed normal returns. Making dom.get return normally produces a one-call
+  counterexample. With constant probe outcomes the passing model has one state.
+  A set comparison would suffice here. This cannot detect an effect before a
+  throw, or a grant conditional on other arguments or call history.
+* **Induction.** diagnostics.spock compares the two copy ranges with the suffix
+  of the old buffer concatenated with one successful input vector. N and INDEX
+  are arbitrary naturals. The inductive hypothesis depends on neither one, so
+  the one-step result applies again with a different length and index. It
+  establishes retained length and source position for each retained byte in
+  the model, assuming normal copy semantics. Deadlock checking is disabled
+  for the safety proof.
+* **Finite search.** The replay model fixes INDEX to zero and explores seven
+  input sizes, reaching all 513 lengths. Replacing `self.used - keep + INDEX`
+  with `INDEX` preserves length but copies the wrong end. Induction failed on
+  a hypothetical pre-state. Finite search gave a reachable shortest witness
+  of 7 then 511 bytes. Only the last of the original seven should survive.
+* **Implementation.** The probe instruments an in-memory copy of runtime.js at
+  its return statement to access the bindings, memory and a snapshot of the
+  private log. It alternates fd_write and fd_pwrite for the regression above
+  and 64 generated inputs. Spock checks observed lengths. Node independently
+  compares every retained byte with concatenation and truncation. The same
+  prefix-copy fault in JavaScript failed on step two.
+
+The probes call JavaScript directly with valid single-vector writes in a
+fresh memory page. They do not establish equivalence for all JavaScript
+executions, invalid pointers, partial failures or the WASM interpreter.
