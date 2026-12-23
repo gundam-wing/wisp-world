@@ -53,3 +53,12 @@ test('ordinary errors are rejections and keep the same heap', async () => {
   }
   assert.equal((await run("(defun tide () (+ (retained) (length '(1 2))))")).tide,45)
 })
+
+test('kernel rules recompile with independent type and cost checks', async () => {
+  const updated = await run('(defkernel weather (mul "water" 2))')
+  assert.equal(updated.kernel.length,4)
+  assert.equal(updated.kernel[0],'(water * 2.0)')
+  await assert.rejects(run('(defkernel weather (rgb 1 0 0))'),/Kernel/)
+  await assert.rejects(run('(defun terrain () "water")'),/Unknown shader/)
+  await assert.rejects(run('(defkernel weather (add (add (ridge 1) (ridge 2)) (add (ridge 3) (ridge 4))))'),/complex/)
+})

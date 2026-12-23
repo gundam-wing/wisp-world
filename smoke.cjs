@@ -8,7 +8,7 @@ async function smoke() {
   })
   try {
     const page = await browser.newPage({viewport:{width:640,height:440}})
-    await page.goto('http://127.0.0.1:8111/')
+    await page.goto('http://127.0.0.1:8111/?webgl')
     await page.waitForFunction(() => !document.querySelector('section').inert && !document.querySelector('#apply').disabled)
     await page.click('#edit')
     await page.click("#pause")
