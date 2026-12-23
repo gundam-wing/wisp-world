@@ -7,3 +7,9 @@
 
 (defun pulse (speed)
   (add (div 1 2) (mul (div 1 2) (sin (div "t" speed)))))
+
+; Defaults for older world buffers.
+(defkernel weather 0)
+(defkernel erosion 0)
+(defkernel growth 0)
+(defkernel adaptation 0)

@@ -11,7 +11,10 @@
           (head (head node))
           'invalid)
       (if (integer? node) 'scalar
-          (if (or (equal? node "x") (equal? node "t")) 'scalar 'invalid))))
+          (if (or (equal? node "x") (equal? node "t")
+                  (equal? node "water") (equal? node "slope")
+                  (equal? node "plants") (equal? node "trait") (equal? node "offspring")
+                  (equal? node "rain") (equal? node "wear")) 'scalar 'invalid))))
 
 (defun check-operands (args types)
   (if args
@@ -66,3 +69,12 @@
   (vector (compile-shader (terrain) 'scalar)
           (compile-shader (sky) 'color)
           (relief) (tide)))
+
+(defmacro defkernel (name expression)
+  `(defun ,name () ,expression))
+
+(defun compile-kernel ()
+  (vector (compile-shader (weather) 'scalar)
+          (compile-shader (erosion) 'scalar)
+          (compile-shader (growth) 'scalar)
+          (compile-shader (adaptation) 'scalar)))

@@ -7,7 +7,13 @@ async function boot() {
   ])
   if (!response.ok) throw Error('Could not load GPU backend')
   backend.load(await response.text())
-  return files => backend.compile(world.run(files))
+  return files => {
+    const render = backend.compile(world.run(files))
+    if (typeof render === 'string') return render
+    const kernel = backend.compile(world.kernel(),true)
+    if (typeof kernel === 'string') return 'Kernel: ' + kernel
+    return [...render,kernel]
+  }
 }
 
 const ready = boot()
@@ -18,8 +24,8 @@ self.onmessage = async ({data}) => {
     const result = compile(data)
     if (typeof result === 'string') self.postMessage({rejected:result})
     else {
-      const [terrain, sky, relief, tide] = result
-      self.postMessage({result:{terrain,sky,relief,tide}})
+      const [terrain, sky, relief, tide, kernel] = result
+      self.postMessage({result:{terrain,sky,relief,tide,kernel}})
     }
   } catch (error) {
     if (error instanceof Rejected) return self.postMessage({rejected:error.message})

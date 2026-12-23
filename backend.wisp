@@ -40,12 +40,12 @@
       (string-append (head args) ", " (arguments-text (tail args)))
       (head args)))
 
-(defun glsl (name args)
+(defun shader-text (name args)
   (if (or (equal? name "+") (equal? name "-") (equal? name "*"))
       (string-append "(" (head args) " " name " " (second args) ")")
       (string-append name "(" (arguments-text args) ")")))
 
-; Stack entries are (type text depth). Only table spellings reach glsl.
+; Stack entries are (type text depth). Only table spellings reach shader-text.
 (defun consume (signature stack args depth)
   (cond
     ((> depth 16) "Shader too complex")
@@ -62,28 +62,38 @@
              (values (consume (tail signature) stack nil 1)))
         (if (string? values) values
             (execute code
-              (cons (list (head signature) (glsl (third row) (second values))
+              (cons (list (head signature) (shader-text (third row) (second values))
                           (third values)) (head values))
               (- budget (second row)) expected)))
       "Unknown shader instruction"))
 
-(defun literal (op)
+(defun literal (op expected)
   (cond
     ((and (integer? op) (not (< op 0)) (< op 10001)) (string-append (decimal op) ".0"))
     ((equal? op "x") "x")
     ((equal? op "t") "t")
+    ((eq? expected 'kernel)
+     (cond
+       ((equal? op "water") "water")
+       ((equal? op "slope") "slope")
+       ((equal? op "plants") "plants")
+       ((equal? op "trait") "affinity")
+       ((equal? op "offspring") "offspring")
+       ((equal? op "rain") "rain")
+       ((equal? op "wear") "wear")
+       (t nil)))
     (t nil)))
 
 (defun execute (code stack budget expected)
   (cond
     ((< budget 0) "Shader too complex")
     ((not code)
-     (if (and stack (not (tail stack)) (eq? (head (head stack)) expected))
+     (if (and stack (not (tail stack)) (eq? (head (head stack)) (if (eq? expected 'kernel) 'scalar expected)))
          (list (second (head stack)) budget)
          "Invalid shader result"))
     ((and (integer? (head code)) (or (< (head code) 0) (> (head code) 10000)))
      "Shader integers must be between 0 and 10000")
-    (t (let* ((op (head code)) (text (literal op)))
+    (t (let* ((op (head code)) (text (literal op expected)))
          (if text
              (execute (tail code) (cons (list 'scalar text 0) stack)
                       (- budget 1) expected)
@@ -101,3 +111,15 @@
              (let ((air (execute sky nil (second ground) 'color)))
                (if (string? air) air
                    (vector (head ground) (head air) relief tide))))))))
+
+; Separate scalar instruction budget for four fixed simulation channels.
+(defun check-kernels (streams budget outputs)
+  (cond
+    ((not streams) (apply #'vector (reverse outputs)))
+    ((not (list? (head streams))) "Expected scalar kernel")
+    (t (let ((out (execute (head streams) nil budget 'kernel)))
+         (if (string? out) out
+             (check-kernels (tail streams) (second out) (cons (head out) outputs)))))))
+
+(defun kernel-backend (weather erosion growth adaptation)
+  (check-kernels (list weather erosion growth adaptation) 96 nil))

@@ -1,8 +1,9 @@
+import {webgpu} from './gpu.js'
 import {evaluate, reset} from './live.js'
 
 const $ = selector => document.querySelector(selector)
-const canvas = $('canvas')
-const gl = canvas.getContext('webgl2')
+let canvas = $('canvas')
+let gl, gpu, lastWorld
 const editor = $('textarea')
 const panel = $('section')
 const picker = $('#file')
@@ -56,6 +57,36 @@ function report(message) {
   $('output').textContent = message
 }
 
+function installGL(world) {
+  const {relief,tide} = world
+  const program = compile(world)
+  gl.useProgram(program)
+  if (active) gl.deleteProgram(active.program)
+  const uniforms = {}
+  for (const name of ['size','t','offsetX','seed','relief','tide'])
+    uniforms[name] = gl.getUniformLocation(program, name)
+  active = {program, uniforms}
+  gl.uniform1f(uniforms.relief, relief/100)
+  gl.uniform1f(uniforms.tide, tide/100)
+}
+
+function fallback(reason) {
+  if (gl) return
+  active = false
+  gpu = undefined
+  // A canvas cannot switch context types once configured.
+  const replacement = canvas.cloneNode(false)
+  replacement.onpointerdown = canvas.onpointerdown
+  replacement.onpointermove = canvas.onpointermove
+  canvas.replaceWith(replacement)
+  canvas = replacement
+  gl = canvas.getContext('webgl2')
+  if (!gl) throw Error('WebGPU or WebGL 2 required')
+  $('#mode').textContent = 'WebGL · render only'
+  if (lastWorld) installGL(lastWorld)
+  if (reason) console.warn('WebGPU unavailable',reason)
+}
+
 async function apply() {
   if (busy) return
   busy = true
@@ -64,15 +95,15 @@ async function apply() {
   try {
     const world = await evaluate(paths.map(path => files[path]))
     const {relief,tide} = world
-    const program = compile(world)
-    gl.useProgram(program)
-    if (active) gl.deleteProgram(active.program)
-    const uniforms = {}
-    for (const name of ['size','t','offsetX','seed','relief','tide'])
-      uniforms[name] = gl.getUniformLocation(program, name)
-    active = {program, uniforms}
-    gl.uniform1f(uniforms.relief, relief/100)
-    gl.uniform1f(uniforms.tide, tide/100)
+    if (gpu) {
+      const renderer = gpu
+      await renderer.install(world)
+      if (gpu === renderer) active = true
+      else installGL(world)
+    } else {
+      installGL(world)
+    }
+    lastWorld = world
     $('output').textContent = 'Running · relief ' + relief + ' · tide ' + tide
   } catch (error) {
     report(error.message)
@@ -86,19 +117,28 @@ function draw(now) {
   if (!paused) t += Math.min(.1,(now-last)/1000)
   last = now
   if (active) {
-    const scale = Math.min(devicePixelRatio, 1400/innerWidth)
+    const scale = Math.min(devicePixelRatio, 1400/innerWidth,1400/innerHeight)
     const w = Math.round(innerWidth*scale), h = Math.round(innerHeight*scale)
     if (canvas.width !== w || canvas.height !== h) {
       canvas.width = w
       canvas.height = h
-      gl.viewport(0,0,w,h)
+      gl?.viewport(0,0,w,h)
     }
-    const u = active.uniforms
-    gl.uniform2f(u.size,w,h)
-    gl.uniform1f(u.t,t)
-    gl.uniform1f(u.offsetX,offsetX)
-    gl.uniform1f(u.seed,seed)
-    gl.drawArrays(gl.TRIANGLES,0,3)
+    if (gpu) {
+      try {
+        const age = gpu.draw(w,h,t,offsetX,seed,paused)
+        $('#mode').textContent = 'WebGPU · ' + age
+      } catch (error) {
+        fallback(error)
+      }
+    } else {
+      const u = active.uniforms
+      gl.uniform2f(u.size,w,h)
+      gl.uniform1f(u.t,t)
+      gl.uniform1f(u.offsetX,offsetX)
+      gl.uniform1f(u.seed,seed)
+      gl.drawArrays(gl.TRIANGLES,0,3)
+    }
   }
   requestAnimationFrame(draw)
 }
@@ -125,8 +165,15 @@ editor.onkeydown = e => {
   }
 }
 try {
-  if (!gl) throw Error('WebGL 2 required')
   template = await read('./landscape.glsl')
+  if (navigator.gpu && !new URLSearchParams(location.search).has('webgl')) {
+    try {
+      gpu = await webgpu(canvas,await read('./landscape.wgsl'),fallback)
+    } catch (error) {
+      fallback(error)
+    }
+  }
+  if (!gpu) fallback()
   originals = Object.fromEntries(await Promise.all(paths.map(async path => [path, await read(path)])))
   files = {...originals}
   showFile()
