@@ -20,6 +20,7 @@ jobs:
       - name: Assemble static site with verified Wisp runtime
         run: |
           sh setup.sh
+          node verification/wasm.test.mjs
           node shader.test.mjs
           node compiler.test.mjs
           node live.test.mjs
