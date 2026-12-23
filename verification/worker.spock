@@ -1,0 +1,86 @@
+// Each step ends after promise callbacks run. Track resources separately
+// so a missed cleanup or a second admission can violate an invariant.
+struct State {
+    workers: Int,
+    pending: Int,
+    handlers: Bool,
+    startup: Bool,
+    execution: Bool,
+    sent: Bool,
+}
+
+impl State {
+    fn empty() -> State {
+        State { workers: 0, pending: 0, handlers: false,
+                startup: false, execution: false, sent: false }
+    }
+
+    action init() -> State {
+        State::empty()
+    }
+
+    action cold(self) -> State {
+        require self.workers == 0 && self.pending == 0;
+        Self { ..self, workers: self.workers + 1, pending: self.pending + 1,
+               handlers: true, startup: true }
+    }
+
+    action ready(self) -> State {
+        require self.startup;
+        Self { ..self, startup: false, execution: true, sent: true }
+    }
+
+    action reuse(self) -> State {
+        require self.workers == 1 && self.pending == 0;
+        Self { ..self, pending: self.pending + 1, handlers: true,
+               execution: true, sent: true }
+    }
+
+    action busy(self) -> State {
+        require self.pending > 0;
+        self
+    }
+
+    // Both a result and an ordinary rejection keep the warm worker.
+    action reply(self) -> State {
+        require self.execution;
+        Self { ..self, pending: self.pending - 1, handlers: false,
+               execution: false, sent: false }
+    }
+
+    action failure(self) -> State {
+        require self.pending > 0;
+        State::empty()
+    }
+
+    action timeout(self) -> State {
+        require self.startup || self.execution;
+        State::empty()
+    }
+
+    action reset(self) -> State {
+        State::empty()
+    }
+
+    action next(self) -> State {
+        any { self.cold(), self.ready(), self.reuse(), self.busy(),
+              self.reply(), self.failure(), self.timeout(), self.reset() }
+    }
+
+    fn exclusive(self) -> Bool {
+        0 <= self.pending && self.pending <= self.workers && self.workers <= 1
+    }
+
+    fn resources(self) -> Bool {
+        self.handlers == (self.pending == 1)
+        && (self.startup || self.execution) == self.handlers
+        && !(self.startup && self.execution)
+        && self.sent == self.execution
+    }
+}
+
+model lifecycle {
+    init = State::init;
+    next = State::next;
+    invariants = [State::exclusive, State::resources];
+}
