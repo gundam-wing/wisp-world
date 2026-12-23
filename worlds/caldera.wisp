@@ -1,3 +1,19 @@
+; The gate and its orbiting heart
+(defscene scene (p)
+  (let ((q (translate p (vec3 0 2 0))))
+    (union
+      (torus (rotate-y q (div 1 4))
+             2 (div 2 5))
+      (sphere q (add (div 3 5)
+                     (mul (div 1 8) (sin "t")))))))
+
+(defun material (p)
+  (rgb 1 (div 3 5) (div 1 4)))
+
+(defun sun-direction ()
+  (vec3 4 2 (sub 0 9)))
+(defun sun-power () 1)
+
 (defun peaks (n) (* n 2))
 
 (defun terrain ()

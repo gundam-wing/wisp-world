@@ -10,9 +10,11 @@ async function boot() {
   return files => {
     const render = backend.compile(world.run(files))
     if (typeof render === 'string') return render
-    const kernel = backend.compile(world.kernel(),true)
+    const kernel = backend.compile(world.kernel(),'kernel-backend')
     if (typeof kernel === 'string') return 'Kernel: ' + kernel
-    return [...render,kernel]
+    const scene = backend.compile(world.scene(),'scene-backend')
+    if (typeof scene === 'string') return 'Scene: ' + scene
+    return [...render,kernel,scene]
   }
 }
 
@@ -24,8 +26,8 @@ self.onmessage = async ({data}) => {
     const result = compile(data)
     if (typeof result === 'string') self.postMessage({rejected:result})
     else {
-      const [terrain, sky, relief, tide, kernel] = result
-      self.postMessage({result:{terrain,sky,relief,tide,kernel}})
+      const [terrain, sky, relief, tide, kernel, scene] = result
+      self.postMessage({result:{terrain,sky,relief,tide,kernel,scene}})
     }
   } catch (error) {
     if (error instanceof Rejected) return self.postMessage({rejected:error.message})

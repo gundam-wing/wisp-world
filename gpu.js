@@ -11,7 +11,7 @@ export async function webgpu(canvas, template, lost) {
   let target, staging, pending = false
   device.lost.then(info => lost(info.message))
 
-  const uniforms = device.createBuffer({size:32,usage:GPUBufferUsage.UNIFORM|GPUBufferUsage.COPY_DST})
+  const uniforms = device.createBuffer({size:64,usage:GPUBufferUsage.UNIFORM|GPUBufferUsage.COPY_DST})
   const cells = [0,1].map(() => device.createBuffer({
     size:1024*6*16, usage:GPUBufferUsage.STORAGE|GPUBufferUsage.COPY_DST
   }))
@@ -28,10 +28,11 @@ export async function webgpu(canvas, template, lost) {
   }))
   let current, index=0, age=0, previousSeed, lastStep=-1
 
-  async function install({terrain,sky,kernel,relief,tide}) {
+  async function install({terrain,sky,kernel,scene,relief,tide}) {
     const [WEATHER,EROSION,GROWTH,ADAPTATION] = kernel
-    const expressions = {EXPRESSION:terrain,SKY_COLOR:sky,WEATHER,EROSION,GROWTH,ADAPTATION}
-    const code = template.replace(/EXPRESSION|SKY_COLOR|WEATHER|EROSION|GROWTH|ADAPTATION/g,
+    const [SHAPE,MATERIAL,SUN_DIR,SUN_POWER] = scene
+    const expressions = {SHAPE,MATERIAL,SUN_DIR,SUN_POWER,EXPRESSION:terrain,SKY_COLOR:sky,WEATHER,EROSION,GROWTH,ADAPTATION}
+    const code = template.replace(/SHAPE|MATERIAL|SUN_DIR|SUN_POWER|EXPRESSION|SKY_COLOR|WEATHER|EROSION|GROWTH|ADAPTATION/g,
       key => expressions[key])
     const module = device.createShaderModule({code})
     const info = await module.getCompilationInfo()
@@ -45,7 +46,7 @@ export async function webgpu(canvas, template, lost) {
     current = {compute,render,relief,tide}
   }
 
-  function draw(w,h,t,offset,seed,paused) {
+  function draw(w,h,t,offset,seed,paused,camera) {
     if (!current || pending) return age
     if (software && (target?.width !== w || target.height !== h)) {
       target?.destroy()
@@ -63,7 +64,8 @@ export async function webgpu(canvas, template, lost) {
       lastStep = -1
     }
     device.queue.writeBuffer(uniforms,0,new Float32Array([
-      w,h,t,offset,seed,current.relief/100,current.tide/100,age
+      w,h,t,offset,seed,current.relief/100,current.tide/100,age,
+      ...camera.position,camera.yaw,camera.pitch,Number(camera.enabled),0,0
     ]))
     if (!paused && t-lastStep >= 1/20) {
       const step = encoder.beginComputePass()
@@ -98,5 +100,5 @@ export async function webgpu(canvas, template, lost) {
     }
     return age
   }
-  return {install,draw}
+  return {install,draw,software}
 }

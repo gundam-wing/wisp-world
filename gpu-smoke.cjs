@@ -42,6 +42,11 @@ async function smoke() {
     await click('#pause')
     const before = await page.evaluate(() => sample())
     assert.ok(before.every(n => n>0 && n<=6144))
+    assert.equal(await page.textContent('#view'),'2D')
+    await page.keyboard.down('KeyW')
+    await page.waitForTimeout(400)
+    await page.keyboard.up('KeyW')
+    await click('#home')
     await click('#edit')
     const src = await page.inputValue('textarea')
     async function run(code) {
@@ -50,6 +55,10 @@ async function smoke() {
       await page.waitForFunction(() => !document.querySelector('#apply').disabled)
       return page.textContent('output')
     }
+    assert.match(await run(src+'\n(defun scene (p) (rgb 1 0 0))'),/Scene/)
+    assert.match(await run(src+'\n(defscene scene (p) (cut (box p (vec3 2 2 2)) (sphere p 1)))'),/Running/)
+    await click('#view')
+    assert.equal(await page.textContent('#view'),'3D')
     assert.match(await run(src+'\n(defkernel weather (rgb 1 1 1))'),/Kernel/)
     assert.match(await run(src+'\n(defkernel weather 1)'),/Running/)
     assert.deepEqual(await page.evaluate(() => sample()),before)
