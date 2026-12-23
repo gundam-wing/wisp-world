@@ -30,3 +30,6 @@
 (defprimitive cut (a b) (sdf sdf sdf) "cut")
 (defprimitive intersect (a b) (sdf sdf sdf) "intersect")
 (defprimitive smooth-union (a b k) (sdf sdf sdf scalar) "smooth")
+(defprimitive coord-x (p) (scalar vec3) "coord-x")
+(defprimitive coord-y (p) (scalar vec3) "coord-y")
+(defprimitive coord-z (p) (scalar vec3) "coord-z")

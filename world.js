@@ -46,8 +46,9 @@ editor.onfocus = () => keys.clear()
 function fly(forward,right,up) {
   const p = camera.position
   const a = camera.yaw
-  p[0] += Math.sin(a)*forward+Math.cos(a)*right
-  p[2] += -Math.cos(a)*forward+Math.sin(a)*right
+  const flat = forward*Math.cos(camera.pitch)
+  p[0] += Math.sin(a)*flat+Math.cos(a)*right
+  p[2] += -Math.cos(a)*flat+Math.sin(a)*right
   p[1] = Math.max(.18,p[1]+up+Math.sin(camera.pitch)*forward)
 }
 function move(dt) {
@@ -123,8 +124,7 @@ function fallback(reason) {
   setView(false)
   // A canvas cannot switch context types once configured.
   const replacement = canvas.cloneNode(false)
-  replacement.onpointerdown = canvas.onpointerdown
-  replacement.onpointermove = canvas.onpointermove
+  bindDrag(replacement)
   canvas.replaceWith(replacement)
   canvas = replacement
   gl = canvas.getContext('webgl2')
@@ -193,15 +193,29 @@ function draw(now) {
   requestAnimationFrame(draw)
 }
 
-canvas.onpointerdown = e => canvas.setPointerCapture(e.pointerId)
-canvas.onpointermove = e => {
-  if (!canvas.hasPointerCapture(e.pointerId)) return
-  if (!camera.enabled) offsetX -= e.movementX/innerHeight
-  else {
-    camera.yaw += e.movementX*.004
-    camera.pitch = Math.max(-1.5,Math.min(1.5,camera.pitch-e.movementY*.004))
+function bindDrag(surface) {
+  let drag
+  surface.onpointerdown = e => {
+    if (drag) return
+    surface.setPointerCapture(e.pointerId)
+    drag = {id:e.pointerId,x:e.clientX,y:e.clientY}
+  }
+  surface.onpointermove = e => {
+    if (drag?.id !== e.pointerId) return
+    const dx = e.clientX-drag.x, dy = e.clientY-drag.y
+    drag.x = e.clientX
+    drag.y = e.clientY
+    if (!camera.enabled) offsetX -= dx/innerHeight
+    else {
+      camera.yaw += dx*.004
+      camera.pitch = Math.max(-1.5,Math.min(1.5,camera.pitch-dy*.004))
+    }
+  }
+  surface.onpointerup = surface.onpointercancel = surface.onlostpointercapture = e => {
+    if (drag?.id === e.pointerId) drag = undefined
   }
 }
+bindDrag(canvas)
 canvas.onwheel = e => {
   if (camera.enabled) fly(-Math.sign(e.deltaY)*.5,0,0)
 }

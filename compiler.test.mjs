@@ -70,3 +70,9 @@ test('3D scene geometry is typed, scoped and bounded', async () => {
   await assert.rejects(run('(defun terrain () "p")'), /Wrong type/)
   await assert.rejects(run('(defun compile-scene () (vector (vector "unsafe") 0 0 0))'), /Unknown shader/)
 })
+
+test('materials use world coordinates without leaking them into the sky', async () => {
+  const result = await run('(defun material (p) (rgb (coord-x p) (coord-y p) (coord-z p)))')
+  assert.equal(result.scene[1], 'vec3(coordX(p), coordY(p), coordZ(p))')
+  await assert.rejects(run('(defun sky () (rgb (coord-y "p") 1 0))'), /Unknown shader/)
+})

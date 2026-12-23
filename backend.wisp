@@ -22,7 +22,10 @@
     ("blend"  1 "mix"     color scalar color color)))
 
 (defun geometry ()
-  '(("vec3"      1 "vec3f"     vec3 scalar scalar scalar)
+  '(("coord-x"   1 "coordX"    scalar vec3)
+    ("coord-y"   1 "coordY"    scalar vec3)
+    ("coord-z"   1 "coordZ"    scalar vec3)
+    ("vec3"      1 "vec3f"     vec3 scalar scalar scalar)
     ("translate" 1 "movePoint" vec3 vec3 vec3)
     ("rotateY"   3 "rotateY"   vec3 scalar vec3)
     ("sphere"    2 "sdSphere"  sdf scalar vec3)
@@ -35,7 +38,7 @@
 
 (defun scene-op (op expected)
   (or (lookup-op op (instructions))
-      (and (or (eq? expected 'sdf) (eq? expected 'vec3))
+      (and (or (eq? expected 'sdf) (eq? expected 'surface) (eq? expected 'vec3))
            (lookup-op op (geometry)))))
 
 (defun lookup-op (name rows)
@@ -101,14 +104,19 @@
        (t nil)))
     (t nil)))
 
+(defun result-type (target)
+  (cond ((eq? target 'kernel) 'scalar)
+        ((eq? target 'surface) 'color)
+        (t target)))
+
 (defun execute (code stack budget expected)
   (cond
     ((< budget 0) "Shader too complex")
     ((not code)
-     (if (and stack (not (tail stack)) (eq? (head (head stack)) (if (eq? expected 'kernel) 'scalar expected)))
+     (if (and stack (not (tail stack)) (eq? (head (head stack)) (result-type expected)))
          (list (second (head stack)) budget)
          "Invalid shader result"))
-    ((and (eq? expected 'sdf) (equal? (head code) "p"))
+    ((and (or (eq? expected 'sdf) (eq? expected 'surface)) (equal? (head code) "p"))
      (execute (tail code) (cons (list 'vec3 "p" 0) stack) (- budget 1) expected))
     ((and (integer? (head code)) (or (< (head code) 0) (> (head code) 10000)))
      "Shader integers must be between 0 and 10000")
@@ -153,5 +161,5 @@
                           (cons (head out) outputs)))))))
 
 (defun scene-backend (shape surface sun power)
-  (scene-check (list shape surface sun power) '(sdf color vec3 scalar)
+  (scene-check (list shape surface sun power) '(sdf surface vec3 scalar)
                '(64 32 24 16) nil))

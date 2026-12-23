@@ -1,4 +1,7 @@
 // World-space signed distance primitives. Translation moves the shape, not the eye.
+fn coordX(p:vec3f)->f32 { return p.x; }
+fn coordY(p:vec3f)->f32 { return p.y; }
+fn coordZ(p:vec3f)->f32 { return p.z; }
 fn movePoint(p:vec3f,v:vec3f)->vec3f { return p-v; }
 fn rotateY(p:vec3f,a:f32)->vec3f {
   return vec3f(cos(a)*p.x-sin(a)*p.z,p.y,sin(a)*p.x+cos(a)*p.z);
@@ -37,8 +40,11 @@ fn land(p:vec3f)->f32 {
 fn field(p:vec3f)->f32 { return min(land(p),shape(p)); }
 fn normal(p:vec3f)->vec3f {
   let e=vec2f(.008,-.008);
-  return normalize(e.xyy*field(p+e.xyy)+e.yyx*field(p+e.yyx)
-                  +e.yxy*field(p+e.yxy)+e.xxx*field(p+e.xxx));
+  let gradient=e.xyy*field(p+e.xyy)+e.yyx*field(p+e.yyx)
+                  +e.yxy*field(p+e.yxy)+e.xxx*field(p+e.xxx);
+  let magnitude=length(gradient);
+  if magnitude<.00001 { return vec3f(0.,1.,0.); }
+  return gradient/magnitude;
 }
 fn atmosphere(dir:vec3f,sun:vec3f,power:f32)->vec3f {
   let x=dir.x;
@@ -50,14 +56,20 @@ fn atmosphere(dir:vec3f,sun:vec3f,power:f32)->vec3f {
   return sky+power*vec3f(1.,.65,.32)*(.52*exp(-5.*d)+1.-smoothstep(.08,.084,d));
 }
 fn trace(origin:vec3f,dir:vec3f,limit:f32)->f32 {
+  // A negative result is unresolved. Only a completed miss reaches limit.
+  var closest=-1.;
+  var best=4.;
   var depth=.015;
   for(var i=0;i<76;i++) {
     let distance=abs(field(origin+dir*depth));
-    if distance<.004+depth*.0016 { return depth; }
+    let ratio=distance/(.004+depth*.0016);
+    if ratio<1. { return depth; }
+    if ratio<best { closest=depth; best=ratio; }
     depth+=distance*.86;
-    if depth>=limit { break; }
+    if depth>=limit { return limit; }
   }
-  return limit;
+  // Approximate only near-silhouette hits within four hit tolerances.
+  return closest;
 }
 fn shade(p:vec3f,dir:vec3f,sun:vec3f,power:f32,depth:f32)->vec3f {
   let x=p.x;
@@ -97,15 +109,17 @@ fn view3d(uv:vec2f)->vec3f {
   let power=clamp(SUN_POWER,0.,4.);
   let water=select(60.,min(60.,-eye.y/min(dir.y,-.0001)),dir.y<0.);
   let depth=trace(eye,dir,water);
+  if depth<0. { return atmosphere(dir,sun,power); }
   let p=eye+dir*depth;
   if depth<water { return shade(p,dir,sun,power,depth); }
   if depth>=60. { return atmosphere(dir,sun,power); }
   let waves=frame.tide*.055*vec2f(sin(11.*p.z+t*2.+sin(p.x*3.))+noise(p.x*9.+p.z*23.)-.5,cos(17.*p.z+t*3.+p.x)+noise(p.z*39.+p.x*4.)-.5);
-  let reflected=reflect(dir,normalize(vec3f(waves.x,1.,waves.y)));
+  let bounce=reflect(dir,normalize(vec3f(waves.x,1.,waves.y)));
+  let reflected=normalize(vec3f(bounce.x,max(abs(bounce.y),.001),bounce.z));
   let start=p+vec3f(0.,.04,0.);
   let hit=trace(start,reflected,30.);
   var reflection=atmosphere(reflected,sun,power);
-  if hit<30. { reflection=shade(start+hit*reflected,reflected,sun,power,hit+depth); }
+  if hit>=0. && hit<30. { reflection=shade(start+hit*reflected,reflected,sun,power,hit+depth); }
   let lake=mix(vec3f(.04,.09,.19),reflection,.25+.65*pow(1.+dir.y,3.));
   return mix(lake,atmosphere(dir,sun,power),smoothstep(21.,49.,depth));
 }
