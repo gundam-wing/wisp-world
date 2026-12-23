@@ -10,11 +10,11 @@
                (string? (second node)) (list? (third node)))
           (head (head node))
           'invalid)
-      (if (integer? node) 'scalar
+      (if (equal? node "p") 'vec3 (if (integer? node) 'scalar
           (if (or (equal? node "x") (equal? node "t")
                   (equal? node "water") (equal? node "slope")
                   (equal? node "plants") (equal? node "trait") (equal? node "offspring")
-                  (equal? node "rain") (equal? node "wear")) 'scalar 'invalid))))
+                  (equal? node "rain") (equal? node "wear")) 'scalar 'invalid)))))
 
 (defun check-operands (args types)
   (if args
@@ -78,3 +78,12 @@
           (compile-shader (erosion) 'scalar)
           (compile-shader (growth) 'scalar)
           (compile-shader (adaptation) 'scalar)))
+
+(defmacro defscene (name params expression)
+  `(defun ,name ,params ,expression))
+
+(defun compile-scene ()
+  (vector (compile-shader (scene "p") 'sdf)
+          (compile-shader (material "p") 'color)
+          (compile-shader (sun-direction) 'vec3)
+          (compile-shader (sun-power) 'scalar)))

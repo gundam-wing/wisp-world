@@ -59,3 +59,23 @@ test('allocation and constructor failures stop before evaluation', async t => {
   assert.throws(() => instance.compile([0,0,1,'x']), /heap exhausted/)
   assert.equal(new Uint8Array(buffer)[129],0)
 })
+
+test('scene budgets and scope hold even for forged frontend streams', () => {
+  const scene = [['p',1,'sphere'],sky,[1,2,3,'vec3'],[1]]
+  const check = (channel, code) => backend.compile(
+    scene.map((stream,i) => i === channel ? code : stream),'scene-backend')
+  const heavy = [1,'ridge']
+  const twice = [...heavy,...heavy,'add']
+  assert.match(check(0,['p',...twice,...heavy,'add','sphere']), /complex/)
+  assert.match(check(1,[...twice,0,0,'rgb']), /complex/)
+  assert.match(check(2,[...heavy,0,0,'vec3']), /complex/)
+  assert.match(check(3,heavy), /complex/)
+  assert.match(check(2,['p']), /Unknown shader/)
+  assert.match(check(3,['p','coord-x']), /Unknown shader/)
+  assert.match(check(1,['p']), /Invalid shader result/)
+  assert.match(check(1,['p','coord-z',0,0,'rgb'])[1], /coordZ/)
+  const forged = [1,2,3,'vec3','coord-y']
+  assert.match(backend.compile([forged,sky,1,1]), /Unknown shader/)
+  assert.match(backend.compile([[0],[...forged,1,1,'rgb'],1,1]), /Unknown shader/)
+  assert.match(backend.compile([forged,[0],[0],[0]],'kernel-backend'), /Unknown shader/)
+})

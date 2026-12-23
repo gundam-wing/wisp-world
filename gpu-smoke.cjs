@@ -13,6 +13,12 @@ async function smoke() {
     page.on('pageerror', e => errors.push(e.message))
     // Only the test grants readback access to the simulation buffers.
     await page.addInitScript(() => {
+      const write = GPUQueue.prototype.writeBuffer
+      GPUQueue.prototype.writeBuffer = function(buffer, offset, data, ...rest) {
+        if (data instanceof Float32Array && data.length === 16)
+          window.eye = Array.from(data.slice(8,13))
+        return write.call(this,buffer,offset,data,...rest)
+      }
       const create = GPUDevice.prototype.createBuffer
       window.storage = []
       GPUDevice.prototype.createBuffer = function(desc) {
@@ -42,6 +48,28 @@ async function smoke() {
     await click('#pause')
     const before = await page.evaluate(() => sample())
     assert.ok(before.every(n => n>0 && n<=6144))
+    assert.equal(await page.textContent('#view'),'2D')
+    // Simulate touch events without movementX/Y, including a competing finger.
+    await page.evaluate(() => {
+      const c = document.querySelector('canvas')
+      c.setPointerCapture = () => {}
+      const finger = (pointerId,clientX,clientY) => ({pointerId,clientX,clientY})
+      c.onpointerdown(finger(1,10,300))
+      c.onpointerdown(finger(2,40,30))
+      c.onpointermove(finger(2,120,50))
+      c.onpointermove(finger(1,110,0))
+      c.onlostpointercapture(finger(1))
+      c.onpointermove(finger(1,0,0))
+      delete c.setPointerCapture
+    })
+    await page.waitForFunction(() => Math.abs(eye[3]-.4)<.0001 && Math.abs(eye[4]-1.07)<.0001)
+    await page.keyboard.down('KeyW')
+    await page.waitForFunction(() => eye[1]>3.2)
+    await page.keyboard.up('KeyW')
+    const [x,y,z,yaw,pitch] = await page.evaluate(() => eye)
+    assert.ok(Math.abs((y-3.1)/Math.hypot(x,z-10)-Math.tan(pitch))<.001)
+    assert.ok(Math.abs(Math.atan2(x,10-z)-yaw)<.001)
+    await click('#home')
     await click('#edit')
     const src = await page.inputValue('textarea')
     async function run(code) {
@@ -50,6 +78,14 @@ async function smoke() {
       await page.waitForFunction(() => !document.querySelector('#apply').disabled)
       return page.textContent('output')
     }
+    assert.match(await run(src+'\n(defun scene (p) (rgb 1 0 0))'),/Scene/)
+    assert.match(await run(src+`
+(defscene scene (p) (sphere (vec3 0 0 0) 0))
+      (defun tide () 200)
+      (defun material (p) (rgb (coord-x p) (coord-y p) (coord-z p)))`),/Running/)
+    assert.match(await run(src+'\n(defscene scene (p) (cut (box p (vec3 2 2 2)) (sphere p 1)))'),/Running/)
+    await click('#view')
+    assert.equal(await page.textContent('#view'),'3D')
     assert.match(await run(src+'\n(defkernel weather (rgb 1 1 1))'),/Kernel/)
     assert.match(await run(src+'\n(defkernel weather 1)'),/Running/)
     assert.deepEqual(await page.evaluate(() => sample()),before)

@@ -1,6 +1,23 @@
 # Caldera
 
-Run `sh setup.sh`, then `python3 -m http.server 8111 --bind 127.0.0.1` from the repository root on Linux with Python 3 and sha256sum. Open http://127.0.0.1:8111 in a WebGPU browser. The header shows the renderer and simulation step count. Use localhost or HTTPS. Drag to pan, change seed to regenerate mountains, or pause time while editing.
+Run `sh setup.sh`, then `python3 -m http.server 8111 --bind 127.0.0.1` from the repository root on Linux with Python 3 and sha256sum. Open http://127.0.0.1:8111 in a WebGPU browser. The header shows the renderer and simulation step count. Use localhost or HTTPS. WebGPU starts in 3D. Switch to 2D for the original panorama and drag to pan. WebGL 2 is panorama-only.
+
+## Exploring 3D
+
+Drag to look around. Fly with WASD, use Q/E to descend or ascend, and hold left Shift to accelerate. Scroll to move or hold the arrow buttons on touchscreens. Home restores the starting camera. Pause freezes time while you explore. Flight has no collision detection.
+
+In caldera.wisp replace the entire scene definition with this hollow arch, then press Run.
+
+```lisp
+(defscene scene (p)
+  (let ((q (translate p (vec3 0 1 0))))
+    (cut (box q (vec3 3 3 1))
+         (sphere q 2))))
+```
+
+The scene returns a signed distance field. The point p is a vec3 in world space. Translate takes a point and offset vector, rotate-y takes a point and angle in radians. Sphere takes a point and radius, box takes a point and half-extents, torus takes a point, ring radius and tube radius. Union, cut and intersect combine two distances. Smooth-union takes an extra smoothing width. Use lowercase names as shown in the shipped example. Material returns an RGB color at each surface point. Use (coord-x p), (coord-y p) and (coord-z p) in scene and material expressions to read world coordinates. For example, (defun material (p) (rgb 1 (fract (coord-y p)) 0)) paints repeating vertical color gradients. Sun-direction returns a vec3 and sun-power is a scalar clamped to 0–4. The scalar inputs "x" and "t" supply horizontal position and time for animation.
+
+The trusted backend checks the shape, material, light direction and power separately with budgets of 64, 32, 24 and 16. The 3D template limits each primary and reflection ray to 76 iterations and shadows to 12. Resolution is capped at 960 pixels on the long side, or 600 for software adapters. Thin or steep surfaces may show gaps. The 3D hills use a procedural height field with the first simulation strip mapped across it for erosion and vegetation. Terrain still drives the 2D mountains and simulation slope. Switching views and editing the scene preserve the simulation.
 
 ## World programs
 
@@ -63,7 +80,7 @@ The file picker switches between four in-memory buffers. Run evaluates all four 
 
 Try replacing `(ridge "x")` in Caldera with `(turbulence "x")`. Edit the second octave in library.wisp and run again. To try a compiler change, edit the final compile-world function to emit 77 instead of (relief). Reset all restores the shipped program.
 
-The editable Wisp compiler emits separate terrain and sky instruction vectors and two percentages. For example, `(mul (sin "t") 2)` emits `["t","sin",2,"mul"]`. A second Wisp instance loads only backend.wisp. It checks each stack operation, type, cost and final stack shape independently and emits expressions in the common subset of WGSL and GLSL. The backend is deliberately absent from the editor. Extending the language with existing instructions needs only Lisp edits. A new GPU opcode still requires trusted host support. Wisp controls shader expressions within the fixed landscape.wgsl and landscape.glsl templates.
+The editable Wisp compiler emits separate terrain and sky instruction vectors and two percentages. For example, `(mul (sin "t") 2)` emits `["t","sin",2,"mul"]`. A second Wisp instance loads only backend.wisp. It checks each stack operation, type, cost and final stack shape independently and emits expressions in the common subset of WGSL and GLSL. The backend is deliberately absent from the editor. Extending the language with existing instructions needs only Lisp edits. A new GPU opcode still requires trusted host support. Wisp controls shader expressions within the fixed scene.wgsl, landscape.wgsl and landscape.glsl templates.
 
 ## Isolation and limits
 

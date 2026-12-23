@@ -9,6 +9,53 @@ const panel = $('section')
 const picker = $('#file')
 const paths = ['lisp/compiler.wisp','lisp/primitives.wisp','lisp/library.wisp','worlds/caldera.wisp']
 let originals, files
+const camera = {enabled:false}
+const keys = new Set()
+function home() {
+  camera.position = [0,3.1,10]
+  camera.yaw = 0
+  camera.pitch = -.13
+}
+home()
+
+function setView(enabled) {
+  camera.enabled = enabled
+  $('#view').hidden = !gpu
+  $('#view').textContent = enabled ? '2D' : '3D'
+  $('#flight').hidden = !enabled
+  keys.clear()
+}
+$('#view').onclick = () => setView(!camera.enabled)
+$('#home').onclick = home
+for (const [id,key] of [['#forward','KeyW'],['#back','KeyS']]) {
+  $(id).onpointerdown = e => {
+    e.target.setPointerCapture(e.pointerId)
+    keys.add(key)
+  }
+  $(id).onlostpointercapture = () => keys.delete(key)
+}
+addEventListener('keydown', e => {
+  if (!camera.enabled || e.target.matches('textarea, select') || e.ctrlKey || e.metaKey) return
+  if (e.code === 'Home') home()
+  keys.add(e.code)
+})
+addEventListener('keyup', e => keys.delete(e.code))
+addEventListener('blur', () => keys.clear())
+editor.onfocus = () => keys.clear()
+
+function fly(forward,right,up) {
+  const p = camera.position
+  const a = camera.yaw
+  const flat = forward*Math.cos(camera.pitch)
+  p[0] += Math.sin(a)*flat+Math.cos(a)*right
+  p[2] += -Math.cos(a)*flat+Math.sin(a)*right
+  p[1] = Math.max(.18,p[1]+up+Math.sin(camera.pitch)*forward)
+}
+function move(dt) {
+  const axis = (a,b) => Number(keys.has(a))-Number(keys.has(b))
+  const speed = dt*(keys.has('ShiftLeft') ? 10 : 3)
+  fly(speed*axis('KeyW','KeyS'),speed*axis('KeyD','KeyA'),speed*axis('KeyE','KeyQ'))
+}
 
 async function read(path) {
   const response = await fetch(path)
@@ -74,10 +121,10 @@ function fallback(reason) {
   if (gl) return
   active = false
   gpu = undefined
+  setView(false)
   // A canvas cannot switch context types once configured.
   const replacement = canvas.cloneNode(false)
-  replacement.onpointerdown = canvas.onpointerdown
-  replacement.onpointermove = canvas.onpointermove
+  bindDrag(replacement)
   canvas.replaceWith(replacement)
   canvas = replacement
   gl = canvas.getContext('webgl2')
@@ -114,10 +161,13 @@ async function apply() {
 }
 
 function draw(now) {
-  if (!paused) t += Math.min(.1,(now-last)/1000)
+  const dt = Math.min(.1,(now-last)/1000)
+  if (camera.enabled) move(dt)
+  if (!paused) t += dt
   last = now
   if (active) {
-    const scale = Math.min(devicePixelRatio, 1400/innerWidth,1400/innerHeight)
+    const cap = camera.enabled ? (gpu.software ? 600 : 960) : 1400
+    const scale = Math.min(devicePixelRatio, cap/innerWidth,cap/innerHeight)
     const w = Math.round(innerWidth*scale), h = Math.round(innerHeight*scale)
     if (canvas.width !== w || canvas.height !== h) {
       canvas.width = w
@@ -126,7 +176,7 @@ function draw(now) {
     }
     if (gpu) {
       try {
-        const age = gpu.draw(w,h,t,offsetX,seed,paused)
+        const age = gpu.draw(w,h,t,offsetX,seed,paused,camera)
         $('#mode').textContent = 'WebGPU · ' + age
       } catch (error) {
         fallback(error)
@@ -143,9 +193,31 @@ function draw(now) {
   requestAnimationFrame(draw)
 }
 
-canvas.onpointerdown = e => canvas.setPointerCapture(e.pointerId)
-canvas.onpointermove = e => {
-  if (canvas.hasPointerCapture(e.pointerId)) offsetX -= e.movementX/innerHeight
+function bindDrag(surface) {
+  let drag
+  surface.onpointerdown = e => {
+    if (drag) return
+    surface.setPointerCapture(e.pointerId)
+    drag = {id:e.pointerId,x:e.clientX,y:e.clientY}
+  }
+  surface.onpointermove = e => {
+    if (drag?.id !== e.pointerId) return
+    const dx = e.clientX-drag.x, dy = e.clientY-drag.y
+    drag.x = e.clientX
+    drag.y = e.clientY
+    if (!camera.enabled) offsetX -= dx/innerHeight
+    else {
+      camera.yaw += dx*.004
+      camera.pitch = Math.max(-1.5,Math.min(1.5,camera.pitch-dy*.004))
+    }
+  }
+  surface.onpointerup = surface.onpointercancel = surface.onlostpointercapture = e => {
+    if (drag?.id === e.pointerId) drag = undefined
+  }
+}
+bindDrag(canvas)
+canvas.onwheel = e => {
+  if (camera.enabled) fly(-Math.sign(e.deltaY)*.5,0,0)
 }
 $('#edit').onclick = () => panel.hidden = !panel.hidden
 $('#pause').onclick = e => e.target.textContent = (paused = !paused) ? 'Resume' : 'Pause'
@@ -168,7 +240,8 @@ try {
   template = await read('./landscape.glsl')
   if (navigator.gpu && !new URLSearchParams(location.search).has('webgl')) {
     try {
-      gpu = await webgpu(canvas,await read('./landscape.wgsl'),fallback)
+      gpu = await webgpu(canvas,await read('./landscape.wgsl')+'\n'+await read('./scene.wgsl'),fallback)
+      setView(true)
     } catch (error) {
       fallback(error)
     }

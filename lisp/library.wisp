@@ -13,3 +13,8 @@
 (defkernel erosion 0)
 (defkernel growth 0)
 (defkernel adaptation 0)
+
+(defun scene (p) (sphere p 1))
+(defun material (p) (rgb 1 1 1))
+(defun sun-direction () (vec3 1 1 1))
+(defun sun-power () 1)

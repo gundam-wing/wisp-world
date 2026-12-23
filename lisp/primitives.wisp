@@ -18,3 +18,18 @@
 (defprimitive dot (a b) (scalar vec2 vec2) "dot")
 (defprimitive rgb (r g b) (color scalar scalar scalar) "rgb")
 (defprimitive blend (a b s) (color color color scalar) "blend")
+
+; Scene-only geometry, distances and Boolean operations.
+(defprimitive vec3 (a b c) (vec3 scalar scalar scalar) "vec3")
+(defprimitive translate (p v) (vec3 vec3 vec3) "translate")
+(defprimitive rotate-y (p a) (vec3 vec3 scalar) "rotateY")
+(defprimitive sphere (p r) (sdf vec3 scalar) "sphere")
+(defprimitive box (p v) (sdf vec3 vec3) "box")
+(defprimitive torus (p r w) (sdf vec3 scalar scalar) "torus")
+(defprimitive union (a b) (sdf sdf sdf) "union")
+(defprimitive cut (a b) (sdf sdf sdf) "cut")
+(defprimitive intersect (a b) (sdf sdf sdf) "intersect")
+(defprimitive smooth-union (a b k) (sdf sdf sdf scalar) "smooth")
+(defprimitive coord-x (p) (scalar vec3) "coord-x")
+(defprimitive coord-y (p) (scalar vec3) "coord-y")
+(defprimitive coord-z (p) (scalar vec3) "coord-z")

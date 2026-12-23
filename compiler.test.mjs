@@ -62,3 +62,17 @@ test('kernel rules recompile with independent type and cost checks', async () =>
   await assert.rejects(run('(defun terrain () "water")'),/Unknown shader/)
   await assert.rejects(run('(defkernel weather (add (add (ridge 1) (ridge 2)) (add (ridge 3) (ridge 4))))'),/complex/)
 })
+
+test('3D scene geometry is typed, scoped and bounded', async () => {
+  const world = await run('(defscene scene (p) (sphere (translate p (vec3 1 2 3)) 4))')
+  assert.equal(world.scene[0],'sdSphere(movePoint(p, vec3f(1.0, 2.0, 3.0)), 4.0)')
+  await assert.rejects(run('(defscene scene (p) (sphere (rgb 1 0 0) 4))'), /Scene/)
+  await assert.rejects(run('(defun terrain () "p")'), /Wrong type/)
+  await assert.rejects(run('(defun compile-scene () (vector (vector "unsafe") 0 0 0))'), /Unknown shader/)
+})
+
+test('materials use world coordinates without leaking them into the sky', async () => {
+  const result = await run('(defun material (p) (rgb (coord-x p) (coord-y p) (coord-z p)))')
+  assert.equal(result.scene[1], 'vec3(coordX(p), coordY(p), coordZ(p))')
+  await assert.rejects(run('(defun sky () (rgb (coord-y "p") 1 0))'), /Unknown shader/)
+})

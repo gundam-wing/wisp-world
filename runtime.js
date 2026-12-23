@@ -118,12 +118,12 @@ export async function runtime(module, stringLimit) {
     return checked(withBytes(value,(ptr,n) => api.wisp_heap_v08_new(heap,ptr,n)))
   }
 
-  function compile(values, kernel = false) {
+  function compile(values, target = "backend") {
     if (!Array.isArray(values) || values.length !== 4) throw new Rejected('Expected four world values')
     compact()
     used = 0
     const quote = symbol('quote')
-    const fn = symbol(kernel ? 'kernel-backend' : 'backend')
+    const fn = symbol(target)
     const args = values.reduceRight((rest,x) => cons(cons(quote,cons(copy(x),nil)),rest),nil)
     return decodeResult(execute(cons(fn,args)))
   }
@@ -143,5 +143,5 @@ export async function runtime(module, stringLimit) {
     if (result === nil) throw diagnostic(entry + ' returned nil')
     return decodeResult(result)
   }
-  return {load,run,compile,kernel:() => invoke('(compile-kernel)')}
+  return {load,run,compile,scene:() => invoke('(compile-scene)'),kernel:() => invoke('(compile-kernel)')}
 }
