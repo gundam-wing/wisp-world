@@ -15,3 +15,9 @@
 (defun terrain () 0)
 (defun relief () 85)
 (defun tide () 55)
+
+; Hide the hillside and use the sky color for interior haze.
+(defun ground-enabled () 0)
+(defun metalness () 100)
+(defun sky-haze () 100)
+(defun impact-rings () 100)

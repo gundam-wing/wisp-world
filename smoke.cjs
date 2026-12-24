@@ -4,11 +4,11 @@ const assert = require('node:assert/strict')
 async function smoke() {
   const browser = await chromium.launch({
     executablePath: process.env.CHROMIUM,
-    args: ['--enable-unsafe-swiftshader']
+    args: ['--enable-unsafe-webgpu','--enable-unsafe-swiftshader','--disable-gpu-compositing','--use-angle=swiftshader','--use-webgpu-adapter=swiftshader']
   })
   try {
-    const page = await browser.newPage({viewport:{width:640,height:440}})
-    await page.goto('http://127.0.0.1:8111/?webgl')
+    const page = await browser.newPage({viewport:{width:360,height:240}})
+    await page.goto('http://127.0.0.1:8111/')
     await page.waitForFunction(() => !document.querySelector('section').inert && !document.querySelector('#apply').disabled)
     await page.click('#edit')
     await page.click("#pause")
@@ -16,7 +16,7 @@ async function smoke() {
     assert.match(await status(), /Running · relief 84/)
     const src = await page.inputValue('textarea')
     for (const [code, expected] of [
-      [src.replace('(ridge "x")', '"raw-glsl"'), /Wrong type/],
+      [src.replace('(ridge "x")', '"raw-shader"'), /Wrong type/],
       [src.replace('(ridge "x")', '(point 2 3)'), /Wrong type/],
       [src.replace('(ridge "x")', '(gpu-length (point "x" "t"))'), /Running/],
       [src.replace('35','300'), /integers/],
@@ -53,22 +53,19 @@ async function smoke() {
     await page.locator('#reset').evaluate(button => button.click())
     await page.waitForFunction(() => !document.querySelector('section').inert && !document.querySelector('#apply').disabled)
     assert.match(await status(), /Running · relief 84/)
-    // Capture actual frames rather than relying on a successful link alone.
-    await page.setViewportSize({width:360,height:240})
-    await page.click('#switch')
-    await page.waitForFunction(() => document.querySelector('output').textContent.startsWith('Running'))
-    assert.equal(await page.inputValue('#file'),'worlds/obsidian.wisp')
-    const samples = await page.evaluate(async () => {
-      const gl = document.querySelector('canvas').getContext('webgl2')
-      const sample = () => new Promise(resolve => requestAnimationFrame(() => {
-        const bytes = new Uint8Array(64*64*4)
-        gl.readPixels(148,88,64,64,gl.RGBA,gl.UNSIGNED_BYTE,bytes)
-        resolve(Array.from(bytes.filter((_,i) => i%4===0)))
-      }))
-      const first = await sample(), second = await sample()
-      return [new Set(first).size, first.filter((x,i) => Math.abs(x-second[i])>2).length]
-    })
-    assert.ok(samples[0]>30 && samples[1]>10, JSON.stringify(samples))
+    await page.click("#switch")
+    await page.waitForFunction(() => document.querySelector("#mode").textContent.startsWith("WebGPU · "))
+    assert.equal(await page.inputValue("#file"),"worlds/obsidian.wisp")
+    // SwiftShader presents asynchronously. Wait for two distinct frames,
+    // sampling the canvas itself so the changing counter cannot pass the test.
+    await page.waitForFunction(() => {
+      const ctx = document.querySelector('canvas').getContext('2d')
+      const pixels = ctx.getImageData(100,40,160,140).data
+      const red = pixels.filter((_,i) => i%4===0)
+      if (new Set(red).size < 30) return false
+      window.firstFrame ??= red
+      return red.filter((x,i) => Math.abs(x-firstFrame[i]) > 2).length > 100
+    }, null, {timeout:60000})
   } finally {
     await browser.close()
   }

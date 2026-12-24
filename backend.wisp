@@ -1,4 +1,4 @@
-; Trusted GPU policy. Each row is opcode, cost, GLSL spelling, result,
+; Trusted GPU policy. Each row is opcode, cost, WGSL spelling, result,
 ; and input types in stack order (last argument first).
 (defun instructions ()
   '(("add"    1 "+"       scalar scalar scalar)

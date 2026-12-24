@@ -18,7 +18,7 @@ test('typed vectors, operand order and palette', () => {
   assert.equal(result.sky,'vec3(1.0, 0.0, 1.0)')
   assert.equal(compile([5,2,'sub']).terrain,'(5.0 - 2.0)')
 })
-test('untrusted streams cannot bypass signatures or inject GLSL', () => {
+test('untrusted streams cannot bypass signatures or inject WGSL', () => {
   for (const bad of ['x;', ['constructor'], ['sin'], [0,1,'sin'], [1,1,'dot'],
     ['__proto__'], [NaN], [Infinity], [10001], sky, null, ['x;discard;'], ['") (backend'], ['x\0'], [2147483647], [[1]]])
     assert.throws(() => compile(bad), JSON.stringify(bad))

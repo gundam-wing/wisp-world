@@ -11,7 +11,7 @@ export async function webgpu(canvas, template, lost) {
   let target, staging, pending = false
   device.lost.then(info => lost(info.message))
 
-  const uniforms = device.createBuffer({size:64,usage:GPUBufferUsage.UNIFORM|GPUBufferUsage.COPY_DST})
+  const uniforms = device.createBuffer({size:80,usage:GPUBufferUsage.UNIFORM|GPUBufferUsage.COPY_DST})
   const cells = [0,1].map(() => device.createBuffer({
     size:1024*6*16, usage:GPUBufferUsage.STORAGE|GPUBufferUsage.COPY_DST
   }))
@@ -28,7 +28,7 @@ export async function webgpu(canvas, template, lost) {
   }))
   let current, index=0, age=0, previousSeed, lastStep=-1
 
-  async function install({terrain,sky,kernel,scene,relief,tide}) {
+  async function install({terrain,sky,kernel,scene,environment,relief,tide}) {
     const [WEATHER,EROSION,GROWTH,ADAPTATION] = kernel
     const [SHAPE,MATERIAL,SUN_DIR,SUN_POWER] = scene
     const expressions = {SHAPE,MATERIAL,SUN_DIR,SUN_POWER,EXPRESSION:terrain,SKY_COLOR:sky,WEATHER,EROSION,GROWTH,ADAPTATION}
@@ -43,7 +43,7 @@ export async function webgpu(canvas, template, lost) {
       device.createRenderPipelineAsync({layout,vertex:{module,entryPoint:'vertex'},
         fragment:{module,entryPoint:'fragment',targets:[{format}]}})
     ])
-    current = {compute,render,relief,tide}
+    current = {compute,render,relief,tide,environment}
   }
 
   function draw(w,h,t,offset,seed,paused,camera) {
@@ -65,7 +65,8 @@ export async function webgpu(canvas, template, lost) {
     }
     device.queue.writeBuffer(uniforms,0,new Float32Array([
       w,h,t,offset,seed,current.relief/100,current.tide/100,age,
-      ...camera.position,camera.yaw,camera.pitch,Number(camera.enabled),0,0
+      ...camera.position,camera.yaw,camera.pitch,Number(camera.enabled),0,0,
+      ...current.environment
     ]))
     if (!paused && t-lastStep >= 1/20) {
       const step = encoder.beginComputePass()

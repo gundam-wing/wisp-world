@@ -15,7 +15,7 @@ async function smoke() {
     await page.addInitScript(() => {
       const write = GPUQueue.prototype.writeBuffer
       GPUQueue.prototype.writeBuffer = function(buffer, offset, data, ...rest) {
-        if (data instanceof Float32Array && data.length === 16)
+        if (data instanceof Float32Array && data.length === 20)
           window.eye = Array.from(data.slice(8,13))
         return write.call(this,buffer,offset,data,...rest)
       }
@@ -99,8 +99,9 @@ async function smoke() {
     await page.waitForFunction(() => steps()===0)
     assert.deepEqual(await page.evaluate(() => sample()),[0,0,0,0])
     await page.evaluate(() => device.destroy())
-    await page.waitForFunction(() => document.querySelector('#mode').textContent.includes('WebGL'))
+    await page.waitForFunction(() => document.querySelector('#mode').textContent.includes('Device lost'))
     assert.match(await run(src), /Running/)
+    await page.waitForFunction(() => steps() === 0)
     assert.deepEqual(errors,[])
   } finally {
     await browser.close()

@@ -132,4 +132,4 @@ cardinality and cost for the full 64-unit shape budget. The harness checks
 364 programs of zero through five blocks against the actual scene backend.
 The abstraction omits individual operands and shader math. Run
 `node shader.test.mjs` for signatures, scope, malformed operands and the
-64/65 boundary. The browser smoke tests exercise both shader dialects.
+64/65 boundary. The browser smoke tests exercise both worlds on WebGPU.

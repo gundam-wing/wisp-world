@@ -18,3 +18,9 @@
 (defun material (p) (rgb 1 1 1))
 (defun sun-direction () (vec3 1 1 1))
 (defun sun-power () 1)
+
+; Shared 3D environment. The last three controls are percentages.
+(defun ground-enabled () 1)
+(defun metalness () 0)
+(defun sky-haze () 0)
+(defun impact-rings () 0)
