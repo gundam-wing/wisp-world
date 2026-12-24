@@ -143,5 +143,5 @@ export async function runtime(module, stringLimit) {
     if (result === nil) throw diagnostic(entry + ' returned nil')
     return decodeResult(result)
   }
-  return {load,run,compile,scene:() => invoke('(compile-scene)'),kernel:() => invoke('(compile-kernel)')}
+  return {load,run,compile,environment:() => invoke('(compile-environment)'),scene:() => invoke('(compile-scene)'),kernel:() => invoke('(compile-kernel)')}
 }

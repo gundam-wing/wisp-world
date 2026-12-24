@@ -2,6 +2,7 @@ struct Frame {
   size: vec2f, time: f32, offsetX: f32,
   seed: f32, relief: f32, tide: f32, age: f32,
   eye: vec4f, view: vec4f,
+  ground: f32, metalness: f32, skyHaze: f32, impactRings: f32,
 }
 @group(0) @binding(0) var<uniform> frame: Frame;
 // Six periodic strips. Channels are rain, cumulative wear, biomass, moisture preference.
@@ -80,7 +81,12 @@ fn evolve(@builtin(global_invocation_id) id:vec3u) {
 @fragment fn fragment(@builtin(position) pos:vec4f) -> @location(0) vec4f {
   let pixel = vec2f(pos.x,frame.size.y-pos.y);
   let uv = (pixel-.5*frame.size)/frame.size.y;
-  if frame.view.y>0. { return vec4f(view3d(uv),1.); }
+  if frame.view.y>0. {
+    let linear=view3d(uv);
+    let exposed=linear*max(.1,1.-.76*dot(uv,uv));
+    let mapped=pow(max(vec3f(0.),vec3f(1.)-exp(-1.25*exposed)),vec3f(.61));
+    return vec4f(mix(linear,mapped,frame.metalness),1.);
+  }
   let t = frame.time;
   var x = uv.x;
   var y = uv.y+.15;

@@ -76,3 +76,17 @@ test('materials use world coordinates without leaking them into the sky', async 
   assert.equal(result.scene[1], 'vec3(coordX(p), coordY(p), coordZ(p))')
   await assert.rejects(run('(defun sky () (rgb (coord-y "p") 1 0))'), /Unknown shader/)
 })
+
+test('the shipped Obsidian source compiles through both Wisp instances', async () => {
+  const world = await run(read('worlds/obsidian.wisp'))
+  assert.equal(world.scene[0],'smoothMin(sdVault(p, 4.0, t), sdDrips(p, 4.0, t), safeDiv(3.0, 5.0))')
+})
+
+test('environment controls are bounded uniforms even with an edited compiler', async () => {
+  assert.deepEqual((await run('')).environment,[1,0,0,0])
+  assert.deepEqual((await run(read('worlds/obsidian.wisp'))).environment,[0,1,1,1])
+  assert.deepEqual((await run('(defun metalness () 37)')).environment,[1,.37,0,0])
+  for (const values of ['2 0 0 0','1 101 0 0','1 0 101 0','1 0 0 101','0 0 0','0 "t" 0 0']) {
+    await assert.rejects(run('(defun compile-environment () (vector '+values+'))'), /Expected ground/)
+  }
+})

@@ -14,7 +14,13 @@ async function boot() {
     if (typeof kernel === 'string') return 'Kernel: ' + kernel
     const scene = backend.compile(world.scene(),'scene-backend')
     if (typeof scene === 'string') return 'Scene: ' + scene
-    return [...render,kernel,scene]
+    // Only numeric uniforms cross this boundary. Never splice settings into WGSL.
+    const settings = world.environment()
+    if (!Array.isArray(settings) || settings.length !== 4 ||
+        !settings.every(n => Number.isInteger(n) && n >= 0 && n <= 100) ||
+        settings[0] > 1) return 'Expected ground 0 or 1 and three percentages from 0 to 100'
+    const [ground,...percent] = settings
+    return [...render,kernel,scene,[ground,...percent.map(n => n/100)]]
   }
 }
 
@@ -26,8 +32,8 @@ self.onmessage = async ({data}) => {
     const result = compile(data)
     if (typeof result === 'string') self.postMessage({rejected:result})
     else {
-      const [terrain, sky, relief, tide, kernel, scene] = result
-      self.postMessage({result:{terrain,sky,relief,tide,kernel,scene}})
+      const [terrain, sky, relief, tide, kernel, scene, environment] = result
+      self.postMessage({result:{terrain,sky,relief,tide,kernel,scene,environment}})
     }
   } catch (error) {
     if (error instanceof Rejected) return self.postMessage({rejected:error.message})

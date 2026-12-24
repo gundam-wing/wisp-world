@@ -87,3 +87,6 @@
           (compile-shader (material "p") 'color)
           (compile-shader (sun-direction) 'vec3)
           (compile-shader (sun-power) 'scalar)))
+
+(defun compile-environment ()
+  (vector (ground-enabled) (metalness) (sky-haze) (impact-rings)))

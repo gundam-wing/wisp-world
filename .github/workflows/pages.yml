@@ -20,11 +20,12 @@ jobs:
       - name: Assemble static site with verified Wisp runtime
         run: |
           sh setup.sh
+          node verification/wasm.test.mjs
           node shader.test.mjs
           node compiler.test.mjs
           node live.test.mjs
           mkdir _site
-          cp index.html worker.js runtime.js backend.wisp live.js world.js gpu.js scene.wgsl landscape.wgsl landscape.glsl _site/
+          cp index.html worker.js runtime.js backend.wisp live.js world.js gpu.js scene.wgsl landscape.wgsl _site/
           cp -R lisp worlds _site/
           mkdir -p _site/runtime/dist
           cp runtime/dist/wisp.wasm _site/runtime/dist/

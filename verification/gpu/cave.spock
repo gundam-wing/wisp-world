@@ -1,0 +1,44 @@
+// Each push is a well-typed [p, radius, clock, opcode] block. Each
+// smooth union consumes two distances plus a scalar smoothing literal.
+struct State { count: Nat, spent: Nat, failed: Bool, accepted: Bool }
+
+impl State {
+    action init() -> State {
+        State { count: 0, spent: 0, failed: false, accepted: false }
+    }
+
+    action push(self, drops: Bool) -> State {
+        let cost = if drops { 27 } else { 21 };
+        if self.failed || self.spent + cost > 64 {
+            Self { ..self, failed: true, accepted: false }
+        } else {
+            State { count: self.count+1, spent: self.spent+cost, failed: false, accepted: false }
+        }
+    }
+
+    action merge(self) -> State {
+        if self.failed || self.count < 2 || self.spent + 4 > 64 {
+            Self { ..self, failed: true, accepted: false }
+        } else {
+            Self { ..self, count: self.count-1, spent: self.spent+4, accepted: false }
+        }
+    }
+
+    action finish(self) -> State {
+        State { count: 0, spent: 0, failed: false, accepted: !self.failed && self.count == 1 }
+    }
+
+    action next(self) -> State {
+        any { self.push(true), self.push(false), self.merge(), self.finish() }
+    }
+
+    fn bounded(self) -> Bool {
+        self.spent <= 64 && self.count <= 3
+    }
+}
+
+model cave {
+    init = State::init;
+    next = State::next;
+    invariants = [State::bounded];
+}

@@ -1,0 +1,26 @@
+// Fill in the binary's function names and the subset that returned normally.
+type Import;
+const RETURNS: Set<Import>;
+const ALLOWED: Set<Import>;
+
+struct State { forbidden: Bool }
+
+impl State {
+    action init() -> State { State { forbidden: false } }
+
+    action call(self, op: Import) -> State {
+        State { forbidden: self.forbidden || (op in RETURNS && !(op in ALLOWED)) }
+    }
+
+    action next(self) -> State { any op: Import { self.call(op) } }
+    fn confined(self) -> Bool { !self.forbidden }
+}
+
+model bindings {
+    type Import = {IMPORTS};
+    const RETURNS = {OBSERVED};
+    const ALLOWED = {wasi_snapshot_preview1__fd_write, wasi_snapshot_preview1__fd_pwrite};
+    init = State::init;
+    next = State::next;
+    invariants = [State::confined];
+}

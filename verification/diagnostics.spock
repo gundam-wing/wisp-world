@@ -1,0 +1,49 @@
+// One successful iovec per step. Compare runtime.js accounting with
+// appending to a stream then truncating to its last 512 bytes.
+const N: Nat;
+const INDEX: Nat;
+
+struct State { used: Nat, expected: Nat, aligned: Bool }
+
+impl State {
+    action init() -> State { State { used: 0, expected: 0, aligned: true } }
+
+    action append(self, n: Nat) -> State {
+        let take = if n < 512 { n } else { 512 };
+        let keep = if self.used < 512 - take { self.used } else { 512 - take };
+        let total = self.expected + n;
+        let length = if total > 512 { 512 } else { total };
+        // Index into old ++ incoming, using the two copy ranges in runtime.js.
+        let source = if INDEX < keep {
+            self.used - keep + INDEX
+        } else {
+            self.used + (n - take) + (INDEX - keep)
+        };
+        State { used: keep + take, expected: length,
+                aligned: INDEX >= length || source == total - length + INDEX }
+    }
+
+    action arbitrary(self) -> State { self.append(N) }
+
+    action samples(self) -> State {
+        any n in {0, 1, 7, 511, 512, 513, 1024} { self.append(n) }
+    }
+
+    fn correct(self) -> Bool { self.used == self.expected && self.used <= 512 && self.aligned }
+}
+
+model accounting {
+    init = State::init;
+    next = State::arbitrary;
+    invariants = [State::correct];
+    inductive = [State::correct];
+    deadlock = false;
+}
+
+model replay {
+    const N = 0;
+    const INDEX = 0;
+    init = State::init;
+    next = State::samples;
+    invariants = [State::correct];
+}

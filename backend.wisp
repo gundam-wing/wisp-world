@@ -1,4 +1,4 @@
-; Trusted GPU policy. Each row is opcode, cost, GLSL spelling, result,
+; Trusted GPU policy. Each row is opcode, cost, WGSL spelling, result,
 ; and input types in stack order (last argument first).
 (defun instructions ()
   '(("add"    1 "+"       scalar scalar scalar)
@@ -23,6 +23,8 @@
 
 (defun geometry ()
   '(("coord-x"   1 "coordX"    scalar vec3)
+    ("vault"    18 "sdVault"  sdf scalar scalar vec3)
+    ("drips"    24 "sdDrips"  sdf scalar scalar vec3)
     ("coord-y"   1 "coordY"    scalar vec3)
     ("coord-z"   1 "coordZ"    scalar vec3)
     ("vec3"      1 "vec3f"     vec3 scalar scalar scalar)
