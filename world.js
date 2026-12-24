@@ -7,14 +7,25 @@ let gl, gpu, lastWorld
 const editor = $('textarea')
 const panel = $('section')
 const picker = $('#file')
-const paths = ['lisp/compiler.wisp','lisp/primitives.wisp','lisp/library.wisp','worlds/caldera.wisp']
+const obsidian = new URLSearchParams(location.search).get('world') === 'obsidian'
+if (obsidian) {
+  document.body.classList.add('obsidian')
+  document.title = 'Obsidian · Wisp World'
+  $('h1').textContent = 'Obsidian'
+  canvas.setAttribute('aria-label','A cave of dripping black liquid metal')
+  picker.options[0].value = 'worlds/obsidian.wisp'
+  picker.options[0].textContent = 'obsidian.wisp'
+  $('#switch').href = './'
+  $('#switch').textContent = 'Caldera ↗'
+}
+const paths = ['lisp/compiler.wisp','lisp/primitives.wisp','lisp/library.wisp',picker.options[0].value]
 let originals, files
 const camera = {enabled:false}
 const keys = new Set()
 function home() {
-  camera.position = [0,3.1,10]
+  camera.position = obsidian ? [0,1.65,8] : [0,3.1,10]
   camera.yaw = 0
-  camera.pitch = -.13
+  camera.pitch = obsidian ? .035 : -.13
 }
 home()
 
@@ -72,7 +83,11 @@ picker.onchange = showFile
 let active, template, busy
 let t = 0, last = performance.now(), paused = false, offsetX = 0, seed = 17
 
-function compile({terrain, sky}) {
+function compile({terrain, sky, scene}) {
+  const [SHAPE,MATERIAL,SUN_DIR,SUN_POWER] = scene
+  const expressions = {SHAPE,MATERIAL,SUN_DIR,SUN_POWER,EXPRESSION:terrain,SKY_COLOR:sky}
+  const fragment = template.replace(/SHAPE|MATERIAL|SUN_DIR|SUN_POWER|EXPRESSION|SKY_COLOR/g,
+    key => expressions[key])
   const program = gl.createProgram()
   try {
     for (const [type, source] of [
@@ -81,7 +96,7 @@ function compile({terrain, sky}) {
         vec2 p = vec2(gl_VertexID == 1 ? 3. : -1., gl_VertexID == 2 ? 3. : -1.);
         gl_Position = vec4(p,0.,1.);
       }`],
-      [gl.FRAGMENT_SHADER, template.replace('EXPRESSION', () => terrain).replace('SKY_COLOR', () => sky)]
+      [gl.FRAGMENT_SHADER, fragment]
     ]) {
       const shader = gl.createShader(type)
       gl.attachShader(program, shader)
@@ -110,7 +125,7 @@ function installGL(world) {
   gl.useProgram(program)
   if (active) gl.deleteProgram(active.program)
   const uniforms = {}
-  for (const name of ['size','t','offsetX','seed','relief','tide'])
+  for (const name of ['size','t','offsetX','seed','relief','tide','eye','angles'])
     uniforms[name] = gl.getUniformLocation(program, name)
   active = {program, uniforms}
   gl.uniform1f(uniforms.relief, relief/100)
@@ -121,7 +136,7 @@ function fallback(reason) {
   if (gl) return
   active = false
   gpu = undefined
-  setView(false)
+  setView(obsidian)
   // A canvas cannot switch context types once configured.
   const replacement = canvas.cloneNode(false)
   bindDrag(replacement)
@@ -129,7 +144,7 @@ function fallback(reason) {
   canvas = replacement
   gl = canvas.getContext('webgl2')
   if (!gl) throw Error('WebGPU or WebGL 2 required')
-  $('#mode').textContent = 'WebGL · render only'
+  $('#mode').textContent = obsidian ? 'WebGL · 3D' : 'WebGL · render only'
   if (lastWorld) installGL(lastWorld)
   if (reason) console.warn('WebGPU unavailable',reason)
 }
@@ -166,7 +181,7 @@ function draw(now) {
   if (!paused) t += dt
   last = now
   if (active) {
-    const cap = camera.enabled ? (gpu.software ? 600 : 960) : 1400
+    const cap = obsidian ? 1024 : camera.enabled ? (gpu.software ? 600 : 960) : 1400
     const scale = Math.min(devicePixelRatio, cap/innerWidth,cap/innerHeight)
     const w = Math.round(innerWidth*scale), h = Math.round(innerHeight*scale)
     if (canvas.width !== w || canvas.height !== h) {
@@ -187,6 +202,10 @@ function draw(now) {
       gl.uniform1f(u.t,t)
       gl.uniform1f(u.offsetX,offsetX)
       gl.uniform1f(u.seed,seed)
+      if (obsidian) {
+        gl.uniform3fv(u.eye,camera.position)
+        gl.uniform2f(u.angles,camera.yaw,camera.pitch)
+      }
       gl.drawArrays(gl.TRIANGLES,0,3)
     }
   }
@@ -194,6 +213,9 @@ function draw(now) {
 }
 
 function bindDrag(surface) {
+  surface.onwheel = e => {
+    if (camera.enabled) fly(-Math.sign(e.deltaY)*.5,0,0)
+  }
   let drag
   surface.onpointerdown = e => {
     if (drag) return
@@ -216,9 +238,6 @@ function bindDrag(surface) {
   }
 }
 bindDrag(canvas)
-canvas.onwheel = e => {
-  if (camera.enabled) fly(-Math.sign(e.deltaY)*.5,0,0)
-}
 $('#edit').onclick = () => panel.hidden = !panel.hidden
 $('#pause').onclick = e => e.target.textContent = (paused = !paused) ? 'Resume' : 'Pause'
 $('#seed').onclick = () => seed++
@@ -237,8 +256,8 @@ editor.onkeydown = e => {
   }
 }
 try {
-  template = await read('./landscape.glsl')
-  if (navigator.gpu && !new URLSearchParams(location.search).has('webgl')) {
+  template = await read('./common.glsl') + await read(obsidian ? './obsidian.glsl' : './landscape.glsl')
+  if (!obsidian && navigator.gpu && !new URLSearchParams(location.search).has('webgl')) {
     try {
       gpu = await webgpu(canvas,await read('./landscape.wgsl')+'\n'+await read('./scene.wgsl'),fallback)
       setView(true)

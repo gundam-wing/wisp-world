@@ -33,3 +33,5 @@
 (defprimitive coord-x (p) (scalar vec3) "coord-x")
 (defprimitive coord-y (p) (scalar vec3) "coord-y")
 (defprimitive coord-z (p) (scalar vec3) "coord-z")
+(defprimitive vault (p r clock) (sdf vec3 scalar scalar) "vault")
+(defprimitive drips (p r clock) (sdf vec3 scalar scalar) "drips")

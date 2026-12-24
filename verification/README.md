@@ -123,3 +123,13 @@ at finish. These are targeted regression cases, not automatically discovered
 bugs. The experiment covers a terrain subset with fixed sky. It leaves
 general shader emission, other instructions, kernels, scenes and GPU
 execution outside the proof.
+
+### Obsidian
+
+The cave model treats well-typed vault and drip blocks as distance pushes
+and a smooth union with literal width as a reduction. It tracks stack
+cardinality and cost for the full 64-unit shape budget. The harness checks
+364 programs of zero through five blocks against the actual scene backend.
+The abstraction omits individual operands and shader math. Run
+`node shader.test.mjs` for signatures, scope, malformed operands and the
+64/65 boundary. The browser smoke tests exercise both shader dialects.

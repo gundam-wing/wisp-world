@@ -28,3 +28,7 @@ for trace in "$tmp"/mutant-*.jsonl; do
     grep -F 'accepted = false' "$tmp/out" >/dev/null || { cat "$tmp/out"; exit 1; }
   echo "Detected ${trace##*/}"
 done
+
+spock check gpu/cave.spock
+node gpu/cave.mjs > "$tmp/cave"
+spock trace gpu/cave.spock "$tmp/cave" --require-all-actions

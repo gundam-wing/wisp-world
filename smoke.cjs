@@ -53,6 +53,22 @@ async function smoke() {
     await page.locator('#reset').evaluate(button => button.click())
     await page.waitForFunction(() => !document.querySelector('section').inert && !document.querySelector('#apply').disabled)
     assert.match(await status(), /Running · relief 84/)
+    // Capture actual frames rather than relying on a successful link alone.
+    await page.setViewportSize({width:360,height:240})
+    await page.click('#switch')
+    await page.waitForFunction(() => document.querySelector('output').textContent.startsWith('Running'))
+    assert.equal(await page.inputValue('#file'),'worlds/obsidian.wisp')
+    const samples = await page.evaluate(async () => {
+      const gl = document.querySelector('canvas').getContext('webgl2')
+      const sample = () => new Promise(resolve => requestAnimationFrame(() => {
+        const bytes = new Uint8Array(64*64*4)
+        gl.readPixels(148,88,64,64,gl.RGBA,gl.UNSIGNED_BYTE,bytes)
+        resolve(Array.from(bytes.filter((_,i) => i%4===0)))
+      }))
+      const first = await sample(), second = await sample()
+      return [new Set(first).size, first.filter((x,i) => Math.abs(x-second[i])>2).length]
+    })
+    assert.ok(samples[0]>30 && samples[1]>10, JSON.stringify(samples))
   } finally {
     await browser.close()
   }

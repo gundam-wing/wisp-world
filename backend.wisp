@@ -23,6 +23,8 @@
 
 (defun geometry ()
   '(("coord-x"   1 "coordX"    scalar vec3)
+    ("vault"    18 "sdVault"  sdf scalar scalar vec3)
+    ("drips"    24 "sdDrips"  sdf scalar scalar vec3)
     ("coord-y"   1 "coordY"    scalar vec3)
     ("coord-z"   1 "coordZ"    scalar vec3)
     ("vec3"      1 "vec3f"     vec3 scalar scalar scalar)

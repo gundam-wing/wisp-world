@@ -84,6 +84,7 @@ async function smoke() {
       (defun tide () 200)
       (defun material (p) (rgb (coord-x p) (coord-y p) (coord-z p)))`),/Running/)
     assert.match(await run(src+'\n(defscene scene (p) (cut (box p (vec3 2 2 2)) (sphere p 1)))'),/Running/)
+    assert.match(await run(src+'\n(defscene scene (p) (smooth-union (vault p 4 "t") (drips p 4 "t") 1))'),/Running/)
     await click('#view')
     assert.equal(await page.textContent('#view'),'3D')
     assert.match(await run(src+'\n(defkernel weather (rgb 1 1 1))'),/Kernel/)

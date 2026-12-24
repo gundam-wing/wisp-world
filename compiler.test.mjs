@@ -76,3 +76,8 @@ test('materials use world coordinates without leaking them into the sky', async 
   assert.equal(result.scene[1], 'vec3(coordX(p), coordY(p), coordZ(p))')
   await assert.rejects(run('(defun sky () (rgb (coord-y "p") 1 0))'), /Unknown shader/)
 })
+
+test('the shipped Obsidian source compiles through both Wisp instances', async () => {
+  const world = await run(read('worlds/obsidian.wisp'))
+  assert.equal(world.scene[0],'smoothMin(sdVault(p, 4.0, t), sdDrips(p, 4.0, t), safeDiv(3.0, 5.0))')
+})

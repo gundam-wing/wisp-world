@@ -79,3 +79,38 @@ test('scene budgets and scope hold even for forged frontend streams', () => {
   assert.match(backend.compile([[0],[...forged,1,1,'rgb'],1,1]), /Unknown shader/)
   assert.match(backend.compile([forged,[0],[0],[0]],'kernel-backend'), /Unknown shader/)
 })
+
+test('primitive declarations agree with both trusted opcode tables', () => {
+  // Fail closed on unfamiliar declarations. The backend pops arguments in reverse order.
+  const primitives = readFileSync('lisp/primitives.wisp','utf8').split('\n')
+  const signatures = new Map()
+  for (const line of primitives.filter(s => s.trim() && !s.trim().startsWith(';'))) {
+    const [,args,types,op] = line.match(/^\(defprimitive \S+ \(([^)]+)\) \(([^)]+)\) "([^"]+)"\)$/)
+    const [result,...inputs] = types.split(/\s+/)
+    assert.equal(inputs.length,args.split(/\s+/).length,op)
+    assert.ok(!signatures.has(op),op)
+    signatures.set(op,[result,...inputs.reverse()])
+  }
+  const tables = readFileSync('backend.wisp','utf8').split('(defun scene-op')[0]
+  for (const row of tables.split('\n').filter(s => s.includes('"'))) {
+    const [,op,types] = row.match(/\("([^"]+)"\s+\d+\s+"[^"]+"\s+([a-z0-9 ]+)\)/)
+    assert.deepEqual(signatures.get(op),types.split(/\s+/),op)
+    signatures.delete(op)
+  }
+  assert.equal(signatures.size,0)
+})
+
+test('vaults and drips require scene coordinates and share the 64-unit shape budget', () => {
+  const scene = shape => backend.compile([shape,sky,[1,1,1,'vec3'],[1]],'scene-backend')
+  for (const [op,name] of [['vault','sdVault'],['drips','sdDrips']]) {
+    assert.equal(scene(['p',4,'t',op])[0],name+'(p, 4.0, t)')
+    assert.match(scene([0,4,'t',op]),/operands/)
+    assert.match(scene(['p',4,op]),/operands/)
+    assert.match(scene(['p',4,'water',op]),/Unknown/)
+    assert.throws(() => compile([1,2,3,op]),/Unknown/)
+  }
+  // 21 + 27 + 4 for the smooth union. Spend the last 12 on the radius.
+  const pair = n => ['p',4,...Array(n).fill('sin'),'t','vault','p',4,'t','drips',1,'smooth']
+  assert.ok(Array.isArray(scene(pair(12))))
+  assert.match(scene(pair(13)),/complex/)
+})

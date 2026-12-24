@@ -27,9 +27,21 @@ h1{font:normal clamp(36px,6vw,90px) Georgia;margin:0 auto 0 0}
 @media(pointer:coarse){#flight button:not(#home){display:inline-block;touch-action:none}}
 #flight{position:fixed;bottom:17vh;left:4vw;text-shadow:0 1px 5px black}
 @media(max-width:480px){h1{font-size:23px}#flight{bottom:14vh}footer{font-size:11px}}
+#switch{color:inherit;letter-spacing:0;text-decoration:none;text-shadow:0 1px 5px black}
+#switch:hover{text-decoration:underline}
+.obsidian{background:#040511;color:#e6f4ff}
+.obsidian:before{content:"";position:fixed;inset:0;z-index:1;pointer-events:none;background:linear-gradient(#03061199,transparent 21%,transparent 66%,#030611bf)}
+.obsidian header,.obsidian footer,.obsidian #flight{z-index:1}
+.obsidian h1{letter-spacing:-.045em}
+.obsidian #mode{display:none}
+.obsidian header,.obsidian footer{text-shadow:0 2px 12px #000}
+.obsidian button,.obsidian section{background:#080919db;border-color:#d8ebff52}
+.obsidian textarea,.obsidian output{color:#b7dfff}
+.obsidian #apply{background:#c4e6ff}
+@media(max-width:700px){#mode{display:none}}
 </style>
 <canvas aria-label="Animated mountain lake at sunset"></canvas>
-<header><b>◈ WISP WORLD</b><span id="mode" title="Renderer and simulation steps">Loading</span><button id="pause">Pause</button></header>
+<header><b>◈ WISP WORLD</b><span id="mode" title="Renderer and simulation steps">Loading</span><a id="switch" href="?world=obsidian">Obsidian ↗</a><button id="pause">Pause</button></header>
 <section hidden inert>
 <label>Wisp source
 <select id="file" style="font:inherit;color:inherit;background:#211c35;padding:6px">

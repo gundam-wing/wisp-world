@@ -1,6 +1,30 @@
 # Caldera
 
-Run `sh setup.sh`, then `python3 -m http.server 8111 --bind 127.0.0.1` from the repository root on Linux with Python 3 and sha256sum. Open http://127.0.0.1:8111 in a WebGPU browser. The header shows the renderer and simulation step count. Use localhost or HTTPS. WebGPU starts in 3D. Switch to 2D for the original panorama and drag to pan. WebGL 2 is panorama-only.
+Run `sh setup.sh`, then `python3 -m http.server 8111 --bind 127.0.0.1` from the repository root on Linux with Python 3 and sha256sum. Open http://127.0.0.1:8111 in a WebGPU browser. The header shows the renderer and simulation step count. Use localhost or HTTPS. WebGPU starts in 3D. Switch to 2D for the original panorama and drag to pan. Caldera’s WebGL 2 fallback is panorama-only.
+
+## Obsidian
+
+Choose **Obsidian** in the header, or open http://127.0.0.1:8111/?world=obsidian.
+This world uses a dedicated WebGL 2 renderer. It keeps the 3D flight controls,
+including during pause. **New seed** moves the drips. **Home** brings you back
+if you fly into a wall. Use **Caldera** to switch back. Switching worlds reloads
+the page and discards unsaved edits.
+
+Open **λ Edit** to change the scene. Both new primitives take a vec3 position,
+a radius clamped to 2–6, and a scalar clock. Both return a distance field.
+`(vault p 4 "t")` forms an inward-facing fluted tunnel (18 units), while
+`(drips p 4 "t")` forms hanging stems with falling beads (24 units).
+Including their arguments and the smooth union, the default shape costs 54
+of 64 units. Replace both clock arguments with `(mul "t" 2)` to double
+the geometry speed. The pool uses the original clock for its impact rings.
+These primitives are also available in the WebGPU scene editor.
+
+The cave renderer treats material as metal tint, sky as reflected light,
+relief as surface distortion and tide as pool roughness. The shared compiler
+still validates terrain and kernels but the cave does not simulate erosion.
+Two fixed 76-step ray marches bound work for direct and reflected rays.
+The visual effects approximate liquid motion and reflections. Thin silhouettes
+can shimmer at grazing angles.
 
 ## Exploring 3D
 

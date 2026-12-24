@@ -123,3 +123,26 @@ fn view3d(uv:vec2f)->vec3f {
   let lake=mix(vec3f(.04,.09,.19),reflection,.25+.65*pow(1.+dir.y,3.));
   return mix(lake,atmosphere(dir,sun,power),smoothstep(21.,49.,depth));
 }
+
+// The same two bounded primitives are available to ordinary WebGPU scenes.
+fn sdVault(p:vec3f,r:f32,clock:f32)->f32 {
+  let q=p.xy-vec2f(1.16*sin(.36*p.z),1.15);
+  let folds=sin(1.18*p.z+.8*sin(q.x*2.)+.6*q.y)
+           +.55*sin(2.7*q.x+1.4*q.y+.9*p.z+clock*.45)
+           +.23*cos(5.*q.y+3.*p.z+clock);
+  return .53*(clamp(r,2.,6.)+.36*folds-length(q*vec2f(1.,.87)));
+}
+fn sdDrips(p:vec3f,r:f32,clock:f32)->f32 {
+  let cell=floor(p.xz/3.);
+  let k=hash(cell+vec2f(frame.seed));
+  let center=3.*(cell+vec2f(.5))+.92*(vec2f(k,hash(cell+vec2f(7.)))-vec2f(.5));
+  let radial=length(p.xz-center);
+  let phase=fract(clock*.36+7.*k);
+  let tip=clamp(r,2.,6.)*(.31+.78*k);
+  let h=p.y-tip;
+  let width=.079+.023*sin(h*5.+clock*2.+k*13.)+.084*max(h,0.)+.042*max(h,0.)*max(h,0.);
+  let stem=length(vec2f(radial,min(0.,h)))-min(width,.89);
+  let fall=max(0.,(phase-.5)/.5);
+  let bead=length(vec2f(radial,(h+(tip+.26)*fall*fall)*.68))-.167*smoothstep(0.,.46,phase);
+  return .76*min(.74,smoothMin(stem,bead,.13));
+}
