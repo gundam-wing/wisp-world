@@ -1,0 +1,63 @@
+// Terrain subset. A fixed sky (0 0 0 rgb) needs four more units.
+// 0 literal, 1 sin, 2 add, 3 point, 4 length, 5 ridge, 6 unknown, 7 kernel-only water.
+const BUDGET: Int;
+struct Item { vector: Bool, depth: Int }
+struct State {
+    stack: Seq<Item>,
+    left: Int,
+    failed: Bool,
+    accepted: Bool,
+}
+
+impl State {
+    action init() -> State {
+        State { stack: [], left: BUDGET, failed: false, accepted: false }
+    }
+
+    action step(self, op: Int) -> State {
+        let size = self.stack.len();
+        let binary = op == 2 || op == 3;
+        let arity = if op == 0 { 0 } else { if binary { 2 } else { 1 } };
+        let cost = if op == 5 { 25 } else { 1 };
+        if self.failed || op >= 6 || size < arity || self.left < cost {
+            Self { ..self, failed: true, accepted: false }
+        } else {
+            let a = if arity > 0 { self.stack[size-1] } else { Item { vector: false, depth: 0 } };
+            let b = if binary { self.stack[size-2] } else { Item { vector: false, depth: 0 } };
+            let deepest = if a.depth > b.depth { a.depth } else { b.depth };
+            let depth = if op == 0 { 0 } else { deepest + 1 };
+            if a.vector != (op == 4) || b.vector || depth > 16 {
+                Self { ..self, failed: true, accepted: false }
+            } else {
+                let item = Item { vector: op == 3, depth: depth };
+                State { stack: self.stack.slice(0, size-arity).push(item),
+                        left: self.left-cost, failed: false, accepted: false }
+            }
+        }
+    }
+
+    action finish(self) -> State {
+        let valid = !self.failed && self.left >= 4 && self.stack.len() == 1 && !self.stack[0].vector;
+        State { stack: [], left: BUDGET, failed: false, accepted: valid }
+    }
+
+    action next(self) -> State {
+        any { any op in 0..=7 { self.step(op) }, self.finish() }
+    }
+
+    fn bounded(self) -> Bool {
+        self.left >= 0 && self.stack.len() + self.left <= BUDGET
+    }
+}
+
+model small {
+    const BUDGET = 8;
+    init = State::init;
+    next = State::next;
+    invariants = [State::bounded];
+}
+
+model backend {
+    ..small;
+    const BUDGET = 96;
+}

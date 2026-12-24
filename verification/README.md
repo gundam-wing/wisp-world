@@ -82,3 +82,44 @@ dependency-free artifact tests in Pages.
 The probes call JavaScript directly with valid single-vector writes in a
 fresh memory page. They do not establish equivalence for all JavaScript
 executions, invalid pointers, partial failures or the WASM interpreter.
+
+## GPU bytecode experiment
+
+The same `sh verification/verify.sh` runs three complementary checks. No
+browser or GPU is required. The harness calls the trusted backend directly
+in the pinned WASM runtime, bypassing the editable compiler.
+
+1. **Induction** in gpu/accounting.spock checks the operand depth fold in
+   consume against one plus the deepest input, and checks conservation of
+   96 units across charges and stream boundaries. The one-step proof uses
+   arbitrary natural CHILD and COST independent of the invariant, so the
+   argument can be applied with different values at each step. This assumes
+   successful checks, correct per-op prices and correct placement of resets.
+   It does not prove the stack machine or the Wisp source equivalent.
+2. **Finite search** in gpu/machine.spock models a stack of scalar or vec2
+   expressions carrying depths. Failure persists until finish, which checks
+   for one scalar and reserves four units for a fixed RGB sky. The small
+   model checks that stack size never exceeds spent cost and the budget
+   never goes negative. Only run exhaustive search with `--model small`.
+   Varying the small budget on Spock 0.20.0 gave the following state counts.
+
+   | Budget | 4 | 6 | 8 | 10 |
+   | --- | ---: | ---: | ---: | ---: |
+   | Distinct states | 48 | 272 | 1,470 | 7,618 |
+
+3. **Replay** uses the real 96 units. gpu/replay.mjs enumerates all 4,681
+   streams of length zero through four over literal 1, sin, add, point,
+   length, ridge, an unknown opcode and kernel-only water. Seven longer
+   cases exercise depth 16 vs 17, asymmetric operands, high costs and the
+   shared budget. Terrain costing 92 plus sky costing 4 fits exactly. Adding
+   one sin stays within depth 16 but exceeds the combined budget. Spock
+   receives instruction inputs and observes only acceptance at finish.
+   Node separately compares accepted shader text with a reference renderer.
+
+Six in-memory changes to backend.wisp independently weaken operand checks,
+final stack shape, depth, ridge cost, variable scope and sky accounting.
+Each must turn a rejection into an acceptance and cause Spock to disagree
+at finish. These are targeted regression cases, not automatically discovered
+bugs. The experiment covers a terrain subset with fixed sky. It leaves
+general shader emission, other instructions, kernels, scenes and GPU
+execution outside the proof.

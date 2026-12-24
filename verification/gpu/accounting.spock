@@ -1,0 +1,44 @@
+// One successful operand consumption in backend.wisp's consume.
+// The reference tracks the deepest operand independently of the running depth.
+const CHILD: Nat;
+const COST: Nat;
+
+struct State { deepest: Nat, depth: Nat, remaining: Nat, spent: Nat }
+
+impl State {
+    action init() -> State {
+        State { deepest: 0, depth: 1, remaining: 96, spent: 0 }
+    }
+
+    action consume(self) -> State {
+        let next_depth = if self.depth > CHILD { self.depth } else { CHILD + 1 };
+        require next_depth <= 16;
+        Self { ..self, depth: next_depth,
+               deepest: if self.deepest > CHILD { self.deepest } else { CHILD } }
+    }
+
+    action charge(self) -> State {
+        require COST > 0 && COST <= self.remaining;
+        Self { ..self, remaining: self.remaining - COST, spent: self.spent + COST }
+    }
+
+    // A new operation or stream clears local depth but carries over the budget.
+    action begin(self) -> State {
+        Self { ..self, depth: 1, deepest: 0 }
+    }
+
+    action next(self) -> State { any { self.consume(), self.charge(), self.begin() } }
+
+    fn safe(self) -> Bool {
+        self.depth == self.deepest + 1 && self.depth <= 16
+        && self.remaining + self.spent == 96 && self.spent <= 96
+    }
+}
+
+model accounting {
+    init = State::init;
+    next = State::next;
+    invariants = [State::safe];
+    inductive = [State::safe];
+    deadlock = false;
+}
