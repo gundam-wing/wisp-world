@@ -14,14 +14,16 @@ const exact = [1, ...repeat(3, 'ridge'), ...repeat(10), 1, 'sin', 'sin', 'add', 
 const over = [...exact, 'sin']
 
 async function load(text) {
-  const backend = await runtime(module, 4096)
+  const backend = await runtime(module, {stringLimit: 12288, maxNodes: 128, maxDepth: 2, maxRootLen: 8, maxVecLen: 32})
   backend.load(text)
   return code => backend.compile([code, sky, 0, 0])
 }
 
 function accepted(result) {
   if (typeof result === 'string') return false
-  assert.ok(Array.isArray(result) && result.length === 4)
+  assert.ok(Array.isArray(result) && result.length === 2)
+  assert.ok(Array.isArray(result[0]) && result[0].length === 4)
+  assert.ok(Array.isArray(result[1]) && result[1].length === 8)
   return true
 }
 
@@ -41,24 +43,36 @@ function events(code, ok) {
 // Independently render accepted expressions using only the subset vocabulary.
 function render(code) {
   const stack = []
+  let cost = 0, maxDepth = 0
   for (const op of code) {
-    if (op === 1) stack.push('1.0')
+    if (op === 1) { stack.push({text:'1.0', depth:0}); cost += 1 }
     else if (op === 'add' || op === 'point') {
       const b = stack.pop(), a = stack.pop()
-      stack.push(op === 'add' ? '('+a+' + '+b+')' : 'vec2('+a+', '+b+')')
+      const d = Math.max(a.depth, b.depth) + 1
+      maxDepth = Math.max(maxDepth, d)
+      stack.push({text: op === 'add' ? '('+a.text+' + '+b.text+')' : 'vec2('+a.text+', '+b.text+')', depth: d})
+      cost += 1
     } else {
       assert.ok(['sin','length','ridge'].includes(op))
-      stack.push(op+'('+stack.pop()+')')
+      const a = stack.pop()
+      const d = a.depth + 1
+      maxDepth = Math.max(maxDepth, d)
+      stack.push({text: op+'('+a.text+')', depth: d})
+      cost += op === 'ridge' ? 25 : 1
     }
   }
   assert.equal(stack.length, 1)
-  return stack[0]
+  return {body: 'return ' + stack[0].text + ';', cost, maxDepth}
 }
 
 function replay(code) {
   const result = compile(code)
   const ok = accepted(result)
-  if (ok) assert.deepEqual(result, [render(code), 'vec3(0.0, 0.0, 0.0)', 0, 0])
+  if (ok) {
+    const ref = render(code)
+    assert.deepEqual(result[0], [ref.body, 'return vec3(0.0, 0.0, 0.0);', 0, 0])
+    assert.deepEqual(result[1], [ref.cost, 96, ref.maxDepth, 0, 4, 96, 1, 0])
+  }
   for (const event of events(code, ok)) console.log(JSON.stringify(event))
   count++
   if (ok) passed++

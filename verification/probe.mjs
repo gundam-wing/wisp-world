@@ -18,7 +18,7 @@ function scratch(memory) {
   return {ptr, view, data: new Uint8Array(memory.buffer, ptr + 16)}
 }
 
-const probe = await runtime(module, 16)
+const probe = await runtime(module, {stringLimit: 16})
 const {ptr} = scratch(probe.memory)
 const names = [], returned = []
 for (const {module: ns, name} of declared) {
@@ -37,7 +37,7 @@ writeFileSync(directory + '/bindings.spock', read('capabilities.spock.in')
   .replace('IMPORTS', names.join(', ')).replace('OBSERVED', returned.join(', ')))
 
 // Replay only inputs. Derive observations from the real host callbacks.
-const guest = await runtime(module, 16)
+const guest = await runtime(module, {stringLimit: 16})
 const {fd_write, fd_pwrite} = guest.imports.wasi_snapshot_preview1
 const {ptr: base, view, data} = scratch(guest.memory)
 assert.equal(guest.snapshot().length, 0)

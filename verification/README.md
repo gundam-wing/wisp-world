@@ -124,12 +124,33 @@ bugs. The experiment covers a terrain subset with fixed sky. It leaves
 general shader emission, other instructions, kernels, scenes and GPU
 execution outside the proof.
 
-### Obsidian
+### Write-once SSA registers
 
-The cave model treats well-typed vault and drip blocks as distance pushes
-and a smooth union with literal width as a reduction. It tracks stack
-cardinality and cost for the full 64-unit shape budget. The harness checks
-364 programs of zero through five blocks against the actual scene backend.
-The abstraction omits individual operands and shader math. Run
-`node shader.test.mjs` for signatures, scope, malformed operands and the
-64/65 boundary. The browser smoke tests exercise both worlds on WebGPU.
+`gpu/ssa_accounting.spock`, `gpu/ssa.spock`, and `gpu/ssa.mjs` extend the same
+inductive + finite + mutation-replay methodology to `backend.wisp`'s write-once
+SSA registers (`tee` and `v0`–`v7`):
+
+1. **Induction** in `gpu/ssa_accounting.spock` proves 88/88 obligations across
+   arbitrary `CHILD`, `COST`, and `LIMIT <= 192`: `tee` and register reads
+   preserve expression depth (`<= 16`), cap locals at `8` (bounding emitted
+   WGSL statement count linearly), and conserve the budget.
+2. **Finite search** in `gpu/ssa.spock --model small` exhaustively checks 8,792
+   distinct states (149,465 transitions) over literals, unary/binary scalar &
+   vec2 ops, `tee`, register loads, and scene-only opcodes.
+3. **Replay & mutations** in `gpu/ssa.mjs` replays 837 concrete SSA programs
+   (including depth-16 vs depth-17 SSA aliasing attempts, vec2 type confusion,
+   9-local overflow, balanced 92/93-unit budget boundaries, and scene-scope
+   leaks) against the real canonical `backend`, independently verifying exact
+   emitted WGSL bodies and `[used, limit, depth, locals]` stats. Six targeted
+   in-memory mutations (`ssa-local-cap`, `ssa-depth-reset`, `ssa-type-erase`,
+   `ssa-tee-free`, `ssa-load-free`, `ssa-scene-scope`) must each be caught by
+   Spock at `finish`.
+
+### Scene shapes (192-unit budget)
+
+`gpu/cave.spock` and `gpu/cave.mjs` model well-typed `vault` (21), `drips`
+(27), `poincare` (25), and `hopf` (17) distance pushes and `smooth` (4)
+reductions against the canonical 192-unit `scene-backend` shape budget (1,138
+distinct states, 3,804 replayed trace states including exact 191/192 boundary
+checks). Run `node shader.test.mjs` for full primitive table parity, scope, and
+malformed operands.
