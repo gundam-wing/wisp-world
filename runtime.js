@@ -1,6 +1,9 @@
 export class Rejected extends Error {}
 
-export async function runtime(module, stringLimit) {
+export async function runtime(module, limitOrOptions) {
+  const opts = typeof limitOrOptions === 'number'
+    ? {stringLimit: limitOrOptions, maxNodes: 160, maxDepth: 2, maxRootLen: 4, maxVecLen: 96}
+    : {stringLimit: 16, maxNodes: 160, maxDepth: 2, maxRootLen: 4, maxVecLen: 96, ...limitOrOptions}
   const imports = {dom: {}, wasi_snapshot_preview1: {}}
   for (const {module: ns, name} of WebAssembly.Module.imports(module)) {
     imports[ns][name] = () => { throw Error('Host capability denied') }
@@ -86,20 +89,20 @@ export async function runtime(module, stringLimit) {
   }
 
   function decodeResult(result) {
-    let remaining = 160
+    let remaining = opts.maxNodes
     function decode(value, depth = 0) {
-      if (--remaining < 0 || depth > 2) throw new Rejected('Result too complex')
+      if (--remaining < 0 || depth > opts.maxDepth) throw new Rejected('Result too complex')
       if (value < 0x80000000) return value
       // Only Wisp byte strings and vectors can cross the boundary.
       if (value >>> 27 === 0x1a) {
         const n = api.wisp_heap_get_v08_len(heap,value) >>> 0
-        if (n > stringLimit) throw new Rejected('Shader names must be short')
+        if (n > opts.stringLimit) throw new Rejected('Shader names must be short')
         const ptr = api.wisp_heap_get_v08_ptr(heap,value)
         return new TextDecoder().decode(new Uint8Array(api.memory.buffer,ptr,n))
       }
       if (value >>> 27 === 0x19) {
         const n = api.wisp_heap_get_v32_len(heap,value) >>> 0
-        if (n > (depth === 0 ? 4 : 96)) throw new Rejected('Vector too long')
+        if (n > (depth === 0 ? opts.maxRootLen : opts.maxVecLen)) throw new Rejected('Vector too long')
         const ptr = api.wisp_heap_get_v32_ptr(heap,value)
         return Array.from(new Uint32Array(api.memory.buffer,ptr,n), x => decode(x,depth+1))
       }
@@ -111,15 +114,16 @@ export async function runtime(module, stringLimit) {
   // Copy data into this instance. Never parse instruction text as source.
   const nil = new DataView(api.memory.buffer).getUint32(api.wisp_sys_nil.value,true)
   const cons = (a,b) => checked(api.wisp_cons(heap,a,b))
-  function copy(value) {
+  function copy(value, depth = 0) {
+    if (depth > 3) throw Error('Transfer nesting too deep')
     if (Number.isInteger(value) && value >= 0 && value < 0x80000000) return value
-    if (Array.isArray(value)) return value.reduceRight((rest,x) => cons(copy(x),rest),nil)
+    if (Array.isArray(value)) return value.reduceRight((rest,x) => cons(copy(x,depth+1),rest),nil)
     if (typeof value !== 'string') throw Error('Invalid transfer value')
     return checked(withBytes(value,(ptr,n) => api.wisp_heap_v08_new(heap,ptr,n)))
   }
 
-  function compile(values, target = "backend") {
-    if (!Array.isArray(values) || values.length !== 4) throw new Rejected('Expected four world values')
+  function compile(values, target = "backend", arity = 4) {
+    if (!Array.isArray(values) || values.length !== arity) throw new Rejected('Expected four world values')
     compact()
     used = 0
     const quote = symbol('quote')
@@ -129,19 +133,20 @@ export async function runtime(module, stringLimit) {
   }
 
   function load(source) {
+    compact()
     if (execute(read(source+'\n12345')) !== 12345) throw diagnostic('Wisp definition failed')
   }
 
   function run(files) {
-    compact()
     for (const source of files) load(source)
     return invoke('(compile-world)')
   }
 
   function invoke(entry) {
+    compact()
     const result = execute(read(entry))
     if (result === nil) throw diagnostic(entry + ' returned nil')
     return decodeResult(result)
   }
-  return {load,run,compile,environment:() => invoke('(compile-environment)'),scene:() => invoke('(compile-scene)'),kernel:() => invoke('(compile-kernel)')}
+  return {load,run,compile,environment:() => invoke('(compile-environment)'),controls:() => invoke('(compile-controls)'),scene:() => invoke('(compile-scene)'),kernel:() => invoke('(compile-kernel)')}
 }

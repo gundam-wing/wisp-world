@@ -90,3 +90,23 @@ test('environment controls are bounded uniforms even with an edited compiler', a
     await assert.rejects(run('(defun compile-environment () (vector '+values+'))'), /Expected ground/)
   }
 })
+
+test('rational folding, transform fusion, DAG CSE, controls, and all 6 showcase worlds compile cleanly', async () => {
+  const folded = await run('(defun terrain () (add (div 1 4) (div 1 4)))')
+  assert.equal(folded.terrain, 'safeDiv(1.0, 2.0)')
+  const fused = await run('(defscene scene (p) (sphere (translate (translate p (vec3 1 2 3)) (vec3 4 5 6)) 2))')
+  assert.equal(fused.scene[0], 'sdSphere(movePoint(p, vec3f(5.0, 7.0, 9.0)), 2.0)')
+  // Caldera shares (let ((q (translate p (vec3 0 2 0)))) ...) into SSA local v0
+  const cal = await run('')
+  assert.match(cal.scene[0], /^let v0: vec3f = movePoint\(p, vec3f\(0\.0, 2\.0, 0\.0\)\);/)
+  assert.equal(cal.xray.budgets.shape.locals, 1)
+  // All 6 showcase worlds compile cleanly with bounded controls & X-Ray telemetry
+  for (const name of ['caldera','obsidian','aether','abyssal','heliostat','solstice']) {
+    const w = await run(read('worlds/' + name + '.wisp'))
+    assert.ok(w.controls && w.controls.audio.length === 4, name)
+    assert.ok(w.xray && w.xray.budgets.shape.used <= w.xray.budgets.shape.limit, name)
+  }
+  // Out-of-range extended controls fail closed
+  await assert.rejects(run('(defun sky-mood () 99)'), /Control atmosphere/)
+  await assert.rejects(run('(defun audio-root () 200)'), /Control audio/)
+})

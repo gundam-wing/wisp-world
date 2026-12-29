@@ -1,33 +1,102 @@
 import {webgpu} from './gpu.js'
 import {evaluate, reset} from './live.js'
+import {createAudio} from './audio.js'
+import {WORLDS, RECIPES, getWorld} from './studio/catalog.js'
+import {bindEditorOverlay} from './studio/highlight.js'
+import {createXray} from './studio/xray.js'
+import {encodeShareHash, decodeShareHash, triggerPngDownload} from './studio/state.js'
 
-const $ = selector => document.querySelector(selector)
+const $ = s => document.querySelector(s)
 const canvas = $('canvas')
-let gpu
 const editor = $('textarea')
 const panel = $('section')
 const picker = $('#file')
-const obsidian = new URLSearchParams(location.search).get('world') === 'obsidian'
-if (obsidian) {
-  document.body.classList.add('obsidian')
-  document.title = 'Obsidian · Wisp World'
-  $('h1').textContent = 'Obsidian'
-  canvas.setAttribute('aria-label','A cave of dripping black liquid metal')
-  picker.options[0].value = 'worlds/obsidian.wisp'
-  picker.options[0].textContent = 'obsidian.wisp'
-  $('#switch').href = './'
-  $('#switch').textContent = 'Caldera ↗'
-}
-const paths = ['lisp/compiler.wisp','lisp/primitives.wisp','lisp/library.wisp',picker.options[0].value]
-let originals, files
-const camera = {enabled:false}
+const gallery = $('#gallery')
+const toast = $('#toast')
+
+let gpu, active, templates, busy, lastWorld
+let t = 0, last = performance.now(), paused = false, offsetX = 0, seed = 17
+let timeScale = 1, tour = false, tourTime = 0, stepPending = false
+let overrides = null, autoRunTimer = null, idleTimer = null
+let currentWorld = getWorld(new URLSearchParams(location.search).get('world') || 'caldera')
+let paths, originals, files
+const audio = createAudio()
+const xray = createXray($('#tab-xray'), () => gpu?.getAssembledWGSL())
+
+const camera = {enabled: false, position: [0, 3.1, 10], yaw: 0, pitch: -0.13}
 const keys = new Set()
-function home() {
-  camera.position = obsidian ? [0,1.65,8] : [0,3.1,10]
-  camera.yaw = 0
-  camera.pitch = obsidian ? .035 : -.13
+
+function notify(msg) {
+  toast.textContent = msg
+  toast.classList.add('show')
+  clearTimeout(notify._t)
+  notify._t = setTimeout(() => toast.classList.remove('show'), 2100)
 }
-home()
+
+function applyTheme(worldMeta) {
+  currentWorld = worldMeta
+  const isSw = document.body.classList.contains('sw')
+  document.body.className = (worldMeta.theme === 'caldera' ? '' : worldMeta.theme) + (isSw ? ' sw' : '')
+  document.title = worldMeta.id === 'caldera' ? 'Wisp World · Caldera' : `${worldMeta.name} · Wisp World`
+  $('h1').textContent = worldMeta.name
+  $('#subtitle').textContent = worldMeta.subtitle
+  canvas.setAttribute('aria-label', worldMeta.aria)
+  picker.options[0].value = worldMeta.file
+  picker.options[0].textContent = worldMeta.file.split('/').pop()
+  paths = ['lisp/compiler.wisp', 'lisp/primitives.wisp', 'lisp/library.wisp', worldMeta.file]
+  const sw = $('#switch')
+  if (worldMeta.id === 'obsidian') {
+    sw.href = './'
+    sw.textContent = 'Caldera ↗'
+  } else {
+    sw.href = '?world=obsidian'
+    sw.textContent = 'Obsidian ↗'
+  }
+  renderBookmarks()
+  renderGallery()
+}
+
+function home() {
+  tour = false
+  $('#tour')?.classList.remove('on')
+  $('#tour')?.setAttribute('aria-pressed', 'false')
+  camera.position = [...currentWorld.home.pos]
+  camera.yaw = currentWorld.home.yaw
+  camera.pitch = currentWorld.home.pitch
+}
+
+function renderBookmarks() {
+  const host = $('#bookmarks')
+  if (!host) return
+  host.innerHTML = currentWorld.bookmarks.map((b, i) =>
+    `<button type="button" class="bm-chip" data-bm="${i}">${b.name}</button>`
+  ).join('')
+  host.querySelectorAll('.bm-chip').forEach(btn => {
+    btn.onclick = () => {
+      const bm = currentWorld.bookmarks[Number(btn.dataset.bm)]
+      tour = false
+      $('#tour')?.classList.remove('on')
+      camera.position = [...bm.pos]
+      camera.yaw = bm.yaw
+      camera.pitch = bm.pitch
+    }
+  })
+}
+
+function renderGallery() {
+  const grid = $('#galGrid')
+  if (!grid) return
+  grid.innerHTML = WORLDS.map(w => `
+    <button type="button" class="gal-card${w.id === currentWorld.id ? ' current' : ''}" data-world="${w.id}">
+      ${w.svg}
+      <div class="gal-title"><strong>${w.name}</strong><small>${w.subtitle}</small></div>
+      <div class="gal-desc">${w.desc}</div>
+      <div class="gal-tags">${w.tags.map(tag => `<span>${tag}</span>`).join('')}</div>
+    </button>`).join('')
+  grid.querySelectorAll('.gal-card').forEach(card => {
+    card.onclick = () => switchWorldLive(card.dataset.world)
+  })
+}
 
 function setView(enabled) {
   camera.enabled = enabled
@@ -38,34 +107,68 @@ function setView(enabled) {
 }
 $('#view').onclick = () => setView(!camera.enabled)
 $('#home').onclick = home
-for (const [id,key] of [['#forward','KeyW'],['#back','KeyS']]) {
-  $(id).onpointerdown = e => {
-    e.target.setPointerCapture(e.pointerId)
-    keys.add(key)
-  }
+
+for (const [id, key] of [['#forward', 'KeyW'], ['#back', 'KeyS']]) {
+  $(id).onpointerdown = e => { e.target.setPointerCapture(e.pointerId); keys.add(key) }
   $(id).onlostpointercapture = () => keys.delete(key)
 }
+
+function stopTour() {
+  if (!tour) return
+  tour = false
+  $('#tour')?.classList.remove('on')
+  $('#tour')?.setAttribute('aria-pressed', 'false')
+}
+
+function wakeHud() {
+  if (document.body.classList.contains('art-mode')) document.body.classList.remove('art-mode')
+  clearTimeout(idleTimer)
+  if (innerWidth >= 780 && innerHeight >= 480 && panel.hidden && gallery.hidden) {
+    idleTimer = setTimeout(() => {
+      if (panel.hidden && gallery.hidden && active) document.body.classList.add('art-mode')
+    }, 9000)
+  }
+}
+
+addEventListener('pointermove', wakeHud, {passive: true})
 addEventListener('keydown', e => {
-  if (!camera.enabled || e.target.matches('textarea, select') || e.ctrlKey || e.metaKey) return
+  wakeHud()
+  if (e.target.matches('textarea, select, input') || e.ctrlKey || e.metaKey || e.altKey) return
+  if (e.code === 'KeyG') { gallery.hidden = !gallery.hidden; return }
+  if (e.code === 'Escape') { gallery.hidden = true; panel.hidden = true; return }
+  if (e.code === 'KeyH') { document.body.classList.toggle('art-mode'); return }
+  if (e.code === 'KeyM') { toggleSound(); return }
+  if (e.code === 'KeyT') { toggleTour(); return }
+  if (e.code === 'KeyP' && e.shiftKey) { captureSnapshot(); return }
+  if (!camera.enabled) return
   if (e.code === 'Home') home()
+  if (['KeyW','KeyA','KeyS','KeyD','KeyQ','KeyE'].includes(e.code)) stopTour()
   keys.add(e.code)
 })
 addEventListener('keyup', e => keys.delete(e.code))
 addEventListener('blur', () => keys.clear())
 editor.onfocus = () => keys.clear()
 
-function fly(forward,right,up) {
-  const p = camera.position
-  const a = camera.yaw
-  const flat = forward*Math.cos(camera.pitch)
-  p[0] += Math.sin(a)*flat+Math.cos(a)*right
-  p[2] += -Math.cos(a)*flat+Math.sin(a)*right
-  p[1] = Math.max(.18,p[1]+up+Math.sin(camera.pitch)*forward)
+function fly(forward, right, up) {
+  const p = camera.position, a = camera.yaw
+  const flat = forward * Math.cos(camera.pitch)
+  p[0] += Math.sin(a) * flat + Math.cos(a) * right
+  p[2] += -Math.cos(a) * flat + Math.sin(a) * right
+  p[1] = Math.max(0.18, p[1] + up + Math.sin(camera.pitch) * forward)
 }
+
 function move(dt) {
-  const axis = (a,b) => Number(keys.has(a))-Number(keys.has(b))
-  const speed = dt*(keys.has('ShiftLeft') ? 10 : 3)
-  fly(speed*axis('KeyW','KeyS'),speed*axis('KeyD','KeyA'),speed*axis('KeyE','KeyQ'))
+  if (tour) {
+    tourTime += dt
+    const pose = currentWorld.tour(tourTime)
+    camera.position = pose.pos
+    camera.yaw = pose.yaw
+    camera.pitch = pose.pitch
+    return
+  }
+  const axis = (a, b) => Number(keys.has(a)) - Number(keys.has(b))
+  const speed = dt * (keys.has('ShiftLeft') ? 10 : 3)
+  fly(speed * axis('KeyW', 'KeyS'), speed * axis('KeyD', 'KeyA'), speed * axis('KeyE', 'KeyQ'))
 }
 
 async function read(path) {
@@ -74,23 +177,138 @@ async function read(path) {
   return response.text()
 }
 
+// Studio tabs & syntax highlight overlay
+const overlay = bindEditorOverlay(editor, $('#codeMirror'), $('#parenBadge'), () => {
+  files[picker.value] = editor.value
+  scheduleAutoRun()
+})
+
 function showFile() {
   editor.value = files[picker.value]
   editor.scrollTop = 0
+  overlay.sync()
 }
-editor.oninput = () => { files[picker.value] = editor.value }
+
+function scheduleAutoRun() {
+  if (!$('#autoRun')?.checked) return
+  clearTimeout(autoRunTimer)
+  autoRunTimer = setTimeout(() => { if (!busy) apply() }, 360)
+}
+
+editor.oninput = () => {
+  files[picker.value] = editor.value
+  overlay.sync()
+  scheduleAutoRun()
+}
 picker.onchange = showFile
-let active, template, busy
-let t = 0, last = performance.now(), paused = false, offsetX = 0, seed = 17
+
+function selectTab(name) {
+  panel.querySelectorAll('.tab-btn').forEach(b => b.classList.toggle('active', b.dataset.tab === name))
+  for (const tName of ['code', 'xray', 'tune']) {
+    $('#tab-' + tName).hidden = tName !== name
+  }
+}
+panel.querySelectorAll('.tab-btn').forEach(b => { b.onclick = () => selectTab(b.dataset.tab) })
+$('#closeStudio').onclick = () => { panel.hidden = true }
+$('#xrayBtn').onclick = () => { panel.hidden = false; selectTab('xray') }
+
+// 1-click Lisp recipes
+$('#recipes').innerHTML = RECIPES.map((r, i) =>
+  `<button type="button" data-rec="${i}" title="Append recipe to world buffer">+ ${r.name}</button>`
+).join('')
+$('#recipes').querySelectorAll('button').forEach(btn => {
+  btn.onclick = () => {
+    const rec = RECIPES[Number(btn.dataset.rec)]
+    picker.value = currentWorld.file
+    files[currentWorld.file] = (files[currentWorld.file] || '').trimEnd() + '\n\n; Recipe: ' + rec.name + '\n' + rec.snippet + '\n'
+    showFile()
+    apply()
+  }
+})
+
+// Tune sliders (live 60fps uniforms + Bake to Wisp)
+const SLIDERS = [
+  ['relief', 'relief', 1], ['tide', 'tide', 1], ['metal', 'metalness', 100],
+  ['irid', 'iridescence', 100], ['haze', 'skyHaze', 100], ['rays', 'godRays', 100],
+  ['fog', 'fogDensity', 100], ['exp', 'exposure', 100], ['curv', 'curvature', 100]
+]
+
+function syncSlidersFromWorld(w) {
+  const mat = w.controls?.material || [0.48, 0, 0.38, 0, 0, 0]
+  const atm = w.controls?.atmosphere || [0, 0.45, 0.55, 0.60, 0, 1.0]
+  const vals = {
+    relief: w.relief, tide: w.tide,
+    metal: Math.round(w.environment[1] * 100),
+    irid: Math.round(mat[1] * 100),
+    haze: Math.round(w.environment[2] * 100),
+    rays: Math.round(atm[2] * 100),
+    fog: Math.round(atm[1] * 100),
+    exp: Math.round(atm[5] * 100),
+    curv: Math.round(atm[4] * 100)
+  }
+  for (const [id] of SLIDERS) {
+    $('#sl-' + id).value = vals[id]
+    $('#vl-' + id).textContent = vals[id] + '%'
+  }
+}
+
+for (const [id, prop, div] of SLIDERS) {
+  $('#sl-' + id).oninput = e => {
+    const v = Number(e.target.value)
+    $('#vl-' + id).textContent = v + '%'
+    overrides ??= {}
+    overrides[prop] = div === 1 ? v : v / div
+  }
+}
+
+document.querySelectorAll('[data-speed]').forEach(btn => {
+  btn.onclick = () => {
+    timeScale = Number(btn.dataset.speed)
+    document.querySelectorAll('[data-speed]').forEach(b => b.classList.toggle('on', b === btn))
+  }
+})
+$('#stepBtn').onclick = () => { stepPending = true }
+$('#clearTuneBtn').onclick = () => { overrides = null; if (lastWorld) syncSlidersFromWorld(lastWorld); notify('Sliders reset to Wisp values') }
+$('#bakeBtn').onclick = () => {
+  if (!overrides) return notify('Move a slider first to bake into Wisp')
+  const map = {
+    relief: ['relief', 1], tide: ['tide', 1], metalness: ['metalness', 100],
+    iridescence: ['iridescence', 100], skyHaze: ['sky-haze', 100], godRays: ['god-rays', 100],
+    fogDensity: ['fog-density', 100], exposure: ['exposure', 100], curvature: ['curvature', 100]
+  }
+  let src = files[currentWorld.file]
+  for (const [k, v] of Object.entries(overrides)) {
+    const [fn, mul] = map[k] || []
+    if (!fn) continue
+    const iv = Math.round(v * mul)
+    const re = new RegExp(`\\(defun\\s+${fn}\\s+\\(\\)[^\\n]*\\)`)
+    const line = `(defun ${fn} () ${iv})`
+    src = re.test(src) ? src.replace(re, line) : src.trimEnd() + '\n' + line + '\n'
+  }
+  files[currentWorld.file] = src
+  picker.value = currentWorld.file
+  showFile()
+  apply()
+  notify('Baked slider values into ' + currentWorld.file)
+}
+
+function flashStudio(ok) {
+  panel.classList.remove('flash-ok', 'flash-err')
+  void panel.offsetWidth
+  panel.classList.add(ok ? 'flash-ok' : 'flash-err')
+  setTimeout(() => panel.classList.remove('flash-ok', 'flash-err'), 450)
+}
 
 function report(message) {
   panel.hidden = false
+  selectTab('code')
   $('output').textContent = message
+  flashStudio(false)
 }
 
 async function connect() {
   if (!navigator.gpu) throw Error('WebGPU required. Use a WebGPU browser over HTTPS or localhost.')
-  const renderer = await webgpu(canvas,template,reason => {
+  const renderer = await webgpu(canvas, templates, reason => {
     if (gpu !== renderer) return
     gpu = undefined
     active = false
@@ -98,10 +316,12 @@ async function connect() {
     report('WebGPU device lost. Press Run to reconnect. ' + reason)
   })
   gpu = renderer
+  document.body.classList.toggle('sw', Boolean(gpu.software))
   setView(camera.enabled)
 }
 
 async function apply() {
+  clearTimeout(autoRunTimer)
   if (busy) return
   busy = true
   $('#apply').disabled = $('#restart').disabled = $('#reset').disabled = true
@@ -110,11 +330,18 @@ async function apply() {
     if (!gpu) await connect()
     const renderer = gpu
     const world = await evaluate(paths.map(path => files[path]))
-    const {relief,tide} = world
+    const {relief, tide} = world
     await renderer.install(world)
     if (gpu !== renderer) throw Error('WebGPU device lost. Press Run to reconnect.')
     active = true
+    lastWorld = world
+    overrides = null
+    syncSlidersFromWorld(world)
+    audio.configure(world)
+    audio.pulse('apply')
+    xray.setWorld(world)
     $('output').textContent = 'Running · relief ' + relief + ' · tide ' + tide
+    flashStudio(true)
   } catch (error) {
     report(error.message)
   } finally {
@@ -123,22 +350,87 @@ async function apply() {
   }
 }
 
+async function switchWorldLive(id) {
+  const next = getWorld(id)
+  gallery.hidden = true
+  if (next.id === currentWorld.id && files) return
+  applyTheme(next)
+  home()
+  reset()
+  const worldSrc = await read(next.file)
+  originals[next.file] = worldSrc
+  files[next.file] = worldSrc
+  picker.value = next.file
+  showFile()
+  const url = next.id === 'caldera' ? './' : '?world=' + next.id
+  history.replaceState(null, '', url)
+  await apply()
+  notify('Loaded ' + next.name)
+}
+
+function toggleSound() {
+  const on = audio.toggle()
+  $('#sound').classList.toggle('on', on)
+  $('#sound').setAttribute('aria-pressed', String(on))
+  $('#sound').textContent = on ? 'Sound ●' : 'Sound'
+  if (on && lastWorld) audio.configure(lastWorld)
+  notify(on ? 'Procedural soundscape active' : 'Sound muted')
+}
+
+function toggleTour() {
+  tour = !tour
+  tourTime = 0
+  $('#tour').classList.toggle('on', tour)
+  $('#tour').setAttribute('aria-pressed', String(tour))
+  notify(tour ? 'Cinematic autopilot tour active' : 'Manual flight control')
+}
+
+function captureSnapshot() {
+  if (!gpu) return
+  gpu.capture(url => {
+    triggerPngDownload(url, currentWorld.id, seed)
+    notify('Saved PNG snapshot')
+  })
+}
+
+async function shareWorld() {
+  const diffs = {}
+  for (const p of paths) if (files[p] !== originals[p]) diffs[p] = files[p]
+  const hash = await encodeShareHash({w: currentWorld.id, s: seed, d: diffs})
+  const fullUrl = location.origin + location.pathname + (currentWorld.id === 'caldera' ? '' : '?world=' + currentWorld.id) + hash
+  history.replaceState(null, '', fullUrl)
+  try { await navigator.clipboard.writeText(fullUrl); notify('Copied shareable world URL!') }
+  catch { notify('Updated URL hash for sharing') }
+}
+
+let fpsAcc = 0, fpsFrames = 0
 function draw(now) {
-  const dt = Math.min(.1,(now-last)/1000)
+  const rawDt = now - last
+  const dt = Math.min(0.1, rawDt / 1000)
   if (camera.enabled) move(dt)
-  if (!paused) t += dt
+  if (!paused) t += dt * timeScale
   last = now
   if (active) {
-    const cap = camera.enabled ? (gpu.software ? 600 : 960) : 1400
-    const scale = Math.min(devicePixelRatio, cap/innerWidth,cap/innerHeight)
-    const w = Math.round(innerWidth*scale), h = Math.round(innerHeight*scale)
+    const cap = camera.enabled ? (gpu.software ? 600 : 1080) : 1400
+    const scale = Math.min(devicePixelRatio, cap / innerWidth, cap / innerHeight)
+    const w = Math.round(innerWidth * scale), h = Math.round(innerHeight * scale)
     if (canvas.width !== w || canvas.height !== h) {
       canvas.width = w
       canvas.height = h
     }
     try {
-      const age = gpu.draw(w,h,t,offsetX,seed,paused,camera)
+      const doStep = stepPending
+      stepPending = false
+      const age = gpu.draw(w, h, t, offsetX, seed, paused, camera, overrides, doStep)
       $('#mode').textContent = 'WebGPU · ' + age
+      audio.update({t, dt, paused, seed, age, camera})
+      fpsAcc += rawDt; fpsFrames++
+      if (fpsAcc >= 450) {
+        const avg = fpsAcc / fpsFrames
+        $('#telemetry').textContent = `${Math.round(1000 / Math.max(1, avg))} fps · ${w}×${h}`
+        xray.tick(avg, w, h, gpu.software, age)
+        fpsAcc = 0; fpsFrames = 0
+      }
     } catch (error) {
       active = false
       report(error.message)
@@ -149,23 +441,23 @@ function draw(now) {
 
 function bindDrag(surface) {
   surface.onwheel = e => {
-    if (camera.enabled) fly(-Math.sign(e.deltaY)*.5,0,0)
+    if (camera.enabled) { stopTour(); fly(-Math.sign(e.deltaY) * 0.5, 0, 0) }
   }
   let drag
   surface.onpointerdown = e => {
     if (drag) return
     surface.setPointerCapture(e.pointerId)
-    drag = {id:e.pointerId,x:e.clientX,y:e.clientY}
+    drag = {id: e.pointerId, x: e.clientX, y: e.clientY}
   }
   surface.onpointermove = e => {
     if (drag?.id !== e.pointerId) return
-    const dx = e.clientX-drag.x, dy = e.clientY-drag.y
-    drag.x = e.clientX
-    drag.y = e.clientY
-    if (!camera.enabled) offsetX -= dx/innerHeight
+    const dx = e.clientX - drag.x, dy = e.clientY - drag.y
+    drag.x = e.clientX; drag.y = e.clientY
+    if (!camera.enabled) offsetX -= dx / innerHeight
     else {
-      camera.yaw += dx*.004
-      camera.pitch = Math.max(-1.5,Math.min(1.5,camera.pitch-dy*.004))
+      stopTour()
+      camera.yaw += dx * 0.004
+      camera.pitch = Math.max(-1.5, Math.min(1.5, camera.pitch - dy * 0.004))
     }
   }
   surface.onpointerup = surface.onpointercancel = surface.onlostpointercapture = e => {
@@ -173,13 +465,23 @@ function bindDrag(surface) {
   }
 }
 bindDrag(canvas)
-$('#edit').onclick = () => panel.hidden = !panel.hidden
+
+$('#edit').onclick = () => { panel.hidden = !panel.hidden; if (!panel.hidden) { selectTab('code'); overlay.sync() } }
 $('#pause').onclick = e => e.target.textContent = (paused = !paused) ? 'Resume' : 'Pause'
-$('#seed').onclick = () => seed++
+$('#seed').onclick = () => { seed++; audio.pulse('seed') }
+$('#sound').onclick = toggleSound
+$('#tour').onclick = toggleTour
+$('#capture').onclick = captureSnapshot
+$('#share').onclick = shareWorld
+$('#artBtn').onclick = () => document.body.classList.toggle('art-mode')
+$('#galleryBtn').onclick = () => { gallery.hidden = false }
+$('#closeGallery').onclick = () => { gallery.hidden = true }
+gallery.onclick = e => { if (e.target === gallery) gallery.hidden = true }
 $('#restart').onclick = () => { reset(); apply() }
 $('#reset').onclick = () => {
   reset()
   files = {...originals}
+  overrides = null
   showFile()
   apply()
 }
@@ -190,11 +492,23 @@ editor.onkeydown = e => {
     apply()
   }
 }
+
 try {
-  template = await read('./landscape.wgsl')+'\n'+await read('./scene.wgsl')
+  const shared = await decodeShareHash()
+  if (shared?.w) currentWorld = getWorld(shared.w)
+  if (Number.isInteger(shared?.s)) seed = shared.s
+  applyTheme(currentWorld)
+  home()
+  const [landWgsl, sceneWgsl, sim2dCode, postCode] = await Promise.all([
+    read('./landscape.wgsl'), read('./scene.wgsl'), read('./sim2d.wgsl'), read('./post.wgsl')
+  ])
+  templates = {sceneTemplate: landWgsl + '\n' + sceneWgsl, sim2dCode, postCode}
   setView(true)
   originals = Object.fromEntries(await Promise.all(paths.map(async path => [path, await read(path)])))
   files = {...originals}
+  if (shared?.d) {
+    for (const [k, v] of Object.entries(shared.d)) if (k in files) files[k] = v
+  }
   showFile()
   panel.inert = false
   apply()

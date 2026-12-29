@@ -2,63 +2,278 @@
 <html lang="en">
 <meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; worker-src 'self'; connect-src 'self'; img-src data:; base-uri 'none'; form-action 'none'">
-<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <link rel="icon" href="data:,">
 <title>Wisp World · Caldera</title>
 <style>
+:root{
+  --bg:#0d0c1d;--ink:#f8f3eb;--glass:#111026cf;--glass-strong:#121129eb;
+  --border:#ffffff2e;--border-hi:#ffffff70;--accent:#ffbe91;--accent-ink:#241328;
+  --code:#ffd3ae;--hl-c:#8a85a8;--hl-s:#8eead1;--hl-n:#ffd27d;--hl-k:#ff9ec4;--hl-f:#8cc8ff;
+  --hl-p0:#ffbe91;--hl-p1:#8eead1;--hl-p2:#c7a6ff;--hl-p3:#ffd97d;
+}
+.obsidian{--bg:#040511;--ink:#e8f5ff;--glass:#070917cf;--glass-strong:#070a1aeb;--border:#c8e6ff30;--border-hi:#d8f0ff80;--accent:#b9e4ff;--accent-ink:#071324;--code:#bce4ff;--hl-f:#7ce3ff;--hl-k:#d5a6ff}
+.aether{--bg:#040819;--ink:#ecf7ff;--glass:#070f26cf;--glass-strong:#060e24eb;--border:#78f0dc36;--border-hi:#9ef7e888;--accent:#6df7d8;--accent-ink:#041f1e;--code:#b8f7eb;--hl-f:#85d9ff;--hl-k:#e0a8ff}
+.abyssal{--bg:#020814;--ink:#e2fcf9;--glass:#041222cf;--glass-strong:#041122eb;--border:#34f0dc38;--border-hi:#64fff080;--accent:#3ef5df;--accent-ink:#031d21;--code:#a8fff3;--hl-f:#74e4ff;--hl-k:#c49eff}
+.heliostat{--bg:#15111a;--ink:#fbf4e8;--glass:#191420cc;--glass-strong:#1a1522eb;--border:#ffe2b838;--border-hi:#ffebc888;--accent:#ffd38a;--accent-ink:#26180a;--code:#ffe3b3;--hl-f:#9bd2ff;--hl-k:#ffad96}
+.solstice{--bg:#13091f;--ink:#fceeff;--glass:#1b0d2ccf;--glass-strong:#1a0c2aeb;--border:#ffb8e636;--border-hi:#ffd2f082;--accent:#ffaf7a;--accent-ink:#240d1e;--code:#ffd2b5;--hl-f:#c8a8ff;--hl-k:#ff92c2}
+
 *{box-sizing:border-box}
 html{touch-action:manipulation}
-body{margin:0;background:#100f24;color:ivory;font:13px monospace}
+body{margin:0;background:var(--bg);color:var(--ink);font:12.5px/1.4 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;overflow:hidden}
 canvas{position:fixed;inset:0;width:100%;height:100%;touch-action:none;cursor:grab}
-header,footer,section{position:fixed;left:4vw;right:4vw;display:flex;align-items:center;gap:12px}
-header{top:5vh;letter-spacing:3px}
-header b{margin-right:auto}
-footer{bottom:5vh}
-button,section{color:inherit;background:#100f24de;border:1px solid #ffffff45;border-radius:12px;padding:12px 18px;font:inherit}
-button{cursor:pointer}
-button,#switch{touch-action:manipulation;-webkit-tap-highlight-color:transparent;-webkit-user-select:none;user-select:none}
-@media(hover:hover){button:hover{border-color:white}}
-#apply{background:#ffbe91;color:#26152b}
-section{z-index:2;display:block;bottom:max(16vh,84px);max-height:calc(100dvh - max(16vh,84px) - 5vh - 56px);overflow:auto;left:auto;width:min(420px,92vw);padding:20px}
-[hidden]{display:none}
-textarea{width:100%;background:transparent;color:#ffc399;border:none;font:14px/1.65 monospace;margin:14px 0;resize:vertical}
-output{display:block;color:#ffdab9;white-space:pre-wrap;max-height:14vh;overflow:auto;margin-top:10px}
-h1{font:normal clamp(36px,6vw,90px) Georgia;margin:0 auto 0 0}
-@media(max-width:600px){header{letter-spacing:0;font-size:11px}footer{gap:6px}button{padding:10px}small{display:none}}
-#flight button:not(#home){display:none}
-@media(pointer:coarse){#flight button:not(#home){display:inline-block;touch-action:none}}
-#flight{position:fixed;bottom:17vh;left:4vw;text-shadow:0 1px 5px black}
-@media(max-width:480px){h1{font-size:23px}#flight{bottom:14vh}footer{font-size:11px}}
-#switch{color:inherit;letter-spacing:0;text-decoration:none;text-shadow:0 1px 5px black}
-@media(hover:hover){#switch:hover{text-decoration:underline}}
-.obsidian{background:#040511;color:#e6f4ff}
-.obsidian:before{content:"";position:fixed;inset:0;z-index:1;pointer-events:none;background:linear-gradient(#03061199,transparent 21%,transparent 66%,#030611bf)}
-.obsidian header,.obsidian footer,.obsidian #flight{z-index:1}
+canvas:active{cursor:grabbing}
+body.obsidian:before,body.aether:before,body.abyssal:before{content:"";position:fixed;inset:0;z-index:1;pointer-events:none;background:linear-gradient(#03061188,transparent 18%,transparent 70%,#030611b0)}
+
+.hud{transition:opacity .55s ease,transform .55s ease}
+body.art-mode .hud{opacity:0;pointer-events:none}
+body.art-mode .art-wake{opacity:.35;pointer-events:auto}
+
+header,footer{position:fixed;left:max(18px,3.2vw);right:max(18px,3.2vw);z-index:2;display:flex;align-items:center;gap:8px;flex-wrap:nowrap}
+header{top:max(14px,3vh);text-shadow:0 2px 12px #000a}
+footer{bottom:max(14px,3vh);text-shadow:0 2px 12px #000a}
+.brand{display:flex;align-items:center;gap:10px;margin-right:auto;min-width:0}
+.brand b{letter-spacing:2.4px;font-weight:700;white-space:nowrap}
+.meta{font-size:11px;opacity:.76;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+
+button,a.pill,select{color:inherit;background:var(--glass);backdrop-filter:blur(14px) saturate(135%);-webkit-backdrop-filter:blur(14px) saturate(135%);border:1px solid var(--border);border-radius:11px;padding:7px 11px;font:inherit;text-decoration:none;transition:border-color .18s,background .18s,transform .12s}
+section button,section select,#gallery button,.sw button,.sw a.pill,.sw select,.sw section,.sw #gallery{backdrop-filter:none;-webkit-backdrop-filter:none}
+button,a.pill{cursor:pointer;touch-action:manipulation;-webkit-tap-highlight-color:transparent;user-select:none;white-space:nowrap}
+@media(hover:hover){button:hover,a.pill:hover{border-color:var(--border-hi);background:var(--glass-strong)}}
+button:active{transform:scale(.98)}
+button.on{border-color:var(--accent);box-shadow:0 0 0 1px var(--accent) inset}
+#apply{background:var(--accent);color:var(--accent-ink);border-color:transparent;font-weight:700}
+#switch{letter-spacing:0}
+#galleryBtn{border-color:var(--border-hi)}
+
+.title-block{margin-right:auto;min-width:0}
+h1{font:400 clamp(28px,5.2vw,74px)/1 Georgia,"Times New Roman",serif;margin:0;letter-spacing:-.025em;white-space:nowrap}
 .obsidian h1{letter-spacing:-.045em}
-.obsidian header,.obsidian footer{text-shadow:0 2px 12px #000}
-.obsidian button,.obsidian section{background:#080919db;border-color:#d8ebff52}
-.obsidian textarea,.obsidian output{color:#b7dfff}
-.obsidian #apply{background:#c4e6ff}
-@media(max-width:700px){#mode{display:none}}
+.subtitle{font-size:11.5px;opacity:.75;letter-spacing:.4px;margin-top:4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+
+#flight{position:fixed;bottom:max(94px,15.5vh);left:max(18px,3.2vw);z-index:2;display:flex;align-items:center;gap:6px;flex-wrap:wrap;text-shadow:0 1px 6px #000}
+#flight button{padding:6px 10px;font-size:11.5px}
+#flight #forward,#flight #back{display:none}
+@media(pointer:coarse){#flight #forward,#flight #back{display:inline-block;touch-action:none}}
+.bm-chip{opacity:.88}
+
+/* Studio Drawer (singleton <section>) */
+section{position:fixed;z-index:4;right:max(18px,3.2vw);bottom:max(78px,13vh);width:min(520px,94vw);max-height:calc(100dvh - max(90px,16vh) - 60px);display:block;padding:16px;background:var(--glass-strong);backdrop-filter:blur(22px) saturate(150%);-webkit-backdrop-filter:blur(22px) saturate(150%);border:1px solid var(--border-hi);border-radius:16px;box-shadow:0 24px 60px #00000088;overflow:auto}
+#tab-code,#tab-xray,#tab-tune{display:flex;flex-direction:column;gap:9px;margin-top:10px}
+section.flash-ok{box-shadow:0 0 0 2px var(--accent),0 24px 60px #00000088}
+section.flash-err{box-shadow:0 0 0 2px #ff7c7c,0 24px 60px #00000088}
+[hidden]{display:none!important}
+
+.studio-tabs{display:flex;align-items:center;gap:6px;border-bottom:1px solid var(--border);padding-bottom:10px}
+.tab-btn{padding:6px 12px;font-size:12px;background:transparent;border-color:transparent;opacity:.72}
+.tab-btn.active{background:var(--glass);border-color:var(--border-hi);opacity:1;color:var(--accent)}
+.studio-tabs .spacer{margin-left:auto}
+.paren-badge{font-size:11px;padding:3px 7px;border-radius:7px;border:1px solid var(--border);opacity:.8}
+.paren-badge.warn{color:#ff8686;border-color:#ff8686}
+
+.file-row{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+#file{padding:5px 9px;font-size:12px;background:#14122a;border-radius:9px}
+.toggle-lbl{display:inline-flex;align-items:center;gap:5px;font-size:11.5px;opacity:.85;cursor:pointer;margin-left:auto}
+
+/* Transparent textarea over syntax-highlighted pre */
+.code-wrap{position:relative;min-height:210px;border:1px solid var(--border);border-radius:11px;background:#07071388;overflow:hidden}
+.code-mirror,textarea{font:13px/1.6 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;tab-size:2;padding:12px;margin:0;width:100%;height:240px;letter-spacing:0;white-space:pre-wrap;word-wrap:break-word;overflow-wrap:break-word}
+.code-mirror{position:absolute;inset:0;pointer-events:none;overflow:auto;color:var(--ink)}
+textarea{position:relative;display:block;background:transparent;color:transparent;caret-color:var(--accent);border:none;outline:none;resize:vertical}
+textarea::selection{background:#ffffff30}
+.hl-c{color:var(--hl-c);font-style:italic}.hl-s{color:var(--hl-s)}.hl-n{color:var(--hl-n)}.hl-k{color:var(--hl-k);font-weight:600}.hl-f{color:var(--hl-f)}
+.hl-p0{color:var(--hl-p0)}.hl-p1{color:var(--hl-p1)}.hl-p2{color:var(--hl-p2)}.hl-p3{color:var(--hl-p3)}
+
+.recipes{display:flex;gap:5px;flex-wrap:wrap}
+.recipes button{padding:4px 8px;font-size:11px;border-radius:8px;opacity:.88}
+
+.actions{display:flex;align-items:center;gap:7px;flex-wrap:wrap}
+.actions button{padding:7px 12px;font-size:12px}
+output{display:block;color:var(--code);white-space:pre-wrap;max-height:11vh;overflow:auto;font-size:11.5px;padding:7px 10px;background:#00000038;border-radius:9px;border:1px solid var(--border)}
+.license-link{font-size:11px;opacity:.65;color:inherit}
+
+/* X-Ray Panel */
+.xr-pipe{display:flex;align-items:center;gap:5px;font-size:11px;padding:7px 10px;background:#00000038;border-radius:9px;border:1px solid var(--border);flex-wrap:wrap}
+.xr-pipe i{opacity:.45;font-style:normal}
+.xr-ms{margin-left:auto;color:var(--accent)}
+.xr-perf{display:flex;align-items:center;gap:10px;font-size:11px;opacity:.86;padding:4px 2px;color:var(--accent)}
+.xr-bars{display:grid;grid-template-columns:1fr 1fr;gap:5px}
+.xr-bar{display:flex;align-items:center;gap:6px;padding:5px 8px;font-size:11px;border-radius:8px;text-align:left;background:#00000030}
+.xr-bar.active{border-color:var(--accent);background:#ffffff12}
+.xr-lbl{min-width:58px}
+.xr-track{flex:1;height:5px;background:#ffffff1a;border-radius:4px;overflow:hidden}
+.xr-fill{display:block;height:100%;border-radius:4px}
+.xr-num{font-size:10px;opacity:.8;min-width:44px;text-align:right}
+.xr-detail{display:flex;flex-direction:column;gap:6px;padding-top:4px}
+.xr-head{display:flex;justify-content:space-between;font-size:11.5px;gap:8px;flex-wrap:wrap}
+.xr-sub{display:flex;align-items:center;justify-content:space-between;font-size:10.5px;opacity:.75;text-transform:uppercase;letter-spacing:.7px}
+.xr-copy{padding:3px 8px;font-size:10.5px;text-transform:none;letter-spacing:0}
+.xr-tape{display:flex;flex-wrap:wrap;gap:4px;max-height:76px;overflow:auto;padding:6px;background:#00000038;border-radius:8px}
+.xr-tok{padding:2px 6px;border-radius:5px;font-size:10.5px;background:#ffffff14;border:1px solid #ffffff1a}
+.xr-tok.ssa{background:#6ef3c528;border-color:#6ef3c5;color:#9fffe0;font-weight:700}
+.xr-tok.num{color:var(--hl-n)}.xr-tok.inp{color:var(--hl-s)}
+.xr-code{margin:0;padding:8px;max-height:110px;overflow:auto;background:#00000045;border-radius:8px;font-size:11px;line-height:1.5;white-space:pre-wrap;word-break:break-word}
+
+/* Tune Panel */
+.tune-grid{display:flex;flex-direction:column;gap:8px}
+.tune-row{display:grid;grid-template-columns:108px 1fr 44px;align-items:center;gap:8px;font-size:11.5px}
+.tune-row input[type=range]{width:100%;accent-color:var(--accent)}
+.tune-row span:last-child{text-align:right;opacity:.82}
+.speed-row{display:flex;gap:5px;flex-wrap:wrap;align-items:center}
+.speed-row button{padding:5px 9px;font-size:11px}
+
+/* World Gallery Modal */
+#gallery{position:fixed;inset:0;z-index:8;display:flex;align-items:center;justify-content:center;padding:20px;background:#030510b8;backdrop-filter:blur(18px);-webkit-backdrop-filter:blur(18px)}
+.gal-sheet{width:min(860px,96vw);max-height:90dvh;overflow:auto;padding:22px;background:var(--glass-strong);border:1px solid var(--border-hi);border-radius:20px;box-shadow:0 30px 90px #000}
+.gal-head{display:flex;align-items:center;justify-content:space-between;margin-bottom:14px}
+.gal-head h2{margin:0;font:400 22px Georgia,serif}
+.gal-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:12px}
+.gal-card{display:flex;flex-direction:column;gap:8px;padding:12px;border-radius:14px;background:#ffffff08;border:1px solid var(--border);text-align:left;white-space:normal;overflow:hidden;transition:transform .16s,border-color .16s}
+.gal-card:hover{transform:translateY(-2px);border-color:var(--accent)}
+.gal-card.current{border-color:var(--accent);box-shadow:0 0 0 1px var(--accent) inset}
+.gal-card svg{width:100%;height:auto;border-radius:9px;display:block}
+.gal-title{display:flex;justify-content:space-between;align-items:baseline;gap:6px;flex-wrap:wrap}
+.gal-title strong{font:600 15px Georgia,serif}
+.gal-title small{font-size:10.5px;opacity:.72;white-space:normal}
+.gal-desc{font-size:11px;opacity:.8;line-height:1.45;white-space:normal}
+.gal-tags{display:flex;gap:4px;flex-wrap:wrap}
+.gal-tags span{font-size:9.5px;padding:2px 6px;border-radius:6px;background:#ffffff12;border:1px solid var(--border)}
+
+#toast{position:fixed;top:max(64px,9vh);left:50%;transform:translateX(-50%);z-index:9;padding:8px 14px;border-radius:10px;background:var(--glass-strong);border:1px solid var(--accent);font-size:12px;pointer-events:none;opacity:0;transition:opacity .25s}
+#toast.show{opacity:1}
+
+@media(max-width:780px){
+  .desk-only{display:none!important}
+  header{gap:6px;font-size:11px}
+  footer{gap:6px}
+  button,a.pill{padding:7px 10px;font-size:11.5px}
+  .subtitle{display:none}
+}
+@media(max-width:480px),(max-height:360px){
+  header{top:8px;left:10px;right:10px;gap:5px}
+  footer{bottom:8px;left:10px;right:10px;gap:5px}
+  #flight{bottom:54px;left:10px}
+  h1{font-size:22px}
+  .compact-hide{display:none!important}
+  button,a.pill{padding:6px 8px;font-size:11px;border-radius:8px}
+  section{bottom:48px;right:8px;width:min(344px,95vw);padding:10px;max-height:calc(100dvh - 96px)}
+  .code-mirror,textarea{height:120px;font-size:11.5px;padding:8px}
+}
 </style>
+
 <canvas aria-label="Animated mountain lake at sunset"></canvas>
-<header><b>◈ WISP WORLD</b><span id="mode" title="Renderer and simulation steps">Loading</span><a id="switch" href="?world=obsidian">Obsidian ↗</a><button id="pause">Pause</button></header>
+
+<header class="hud">
+  <div class="brand">
+    <b>◈ WISP WORLD</b>
+    <span id="mode" class="meta" title="Renderer and simulation steps">Loading</span>
+    <span id="telemetry" class="meta desk-only"></span>
+  </div>
+  <button id="galleryBtn" class="compact-hide" title="Browse all 6 worlds (G)">Worlds ▾</button>
+  <a id="switch" class="pill" href="?world=obsidian">Obsidian ↗</a>
+  <button id="sound" class="desk-only" aria-pressed="false" title="Toggle procedural WebAudio soundscape (M)">Sound</button>
+  <button id="tour" class="desk-only" aria-pressed="false" title="Cinematic autopilot camera tour (T)">Tour</button>
+  <button id="capture" class="desk-only" title="Capture PNG snapshot (Shift+P)">Snap</button>
+  <button id="share" class="desk-only" title="Copy shareable world URL">Share</button>
+  <button id="artBtn" class="desk-only art-wake" title="Pure art mode (H)">Pure</button>
+  <button id="pause">Pause</button>
+</header>
+
 <section hidden inert>
-<label>Wisp source
-<select id="file" style="font:inherit;color:inherit;background:#211c35;padding:6px">
-<option value="worlds/caldera.wisp">caldera.wisp</option>
-<option value="lisp/library.wisp">library.wisp</option>
-<option value="lisp/primitives.wisp">primitives.wisp</option>
-<option value="lisp/compiler.wisp">compiler.wisp</option>
-</select></label>
-<textarea spellcheck="false" rows="12" maxlength="8192" aria-label="World program"></textarea>
-<button id="apply">Run ⌘/Ctrl ↵</button>
-<button id="restart" title="Clear bindings and rerun all edited buffers">Restart heap</button>
-<button id="reset">Reset all</button>
-<output role="status"></output>
-<a href="./runtime/NOTICE.txt" style="color:inherit">Wisp source and license</a>
+  <div class="studio-tabs">
+    <button type="button" class="tab-btn active" data-tab="code">λ Code</button>
+    <button type="button" class="tab-btn" data-tab="xray">⚡ X-Ray</button>
+    <button type="button" class="tab-btn" data-tab="tune">🎛 Tune</button>
+    <span class="spacer"></span>
+    <span id="parenBadge" class="paren-badge" title="Parenthesis balance">()</span>
+    <button type="button" id="closeStudio" style="padding:4px 9px;font-size:11px">✕</button>
+  </div>
+
+  <div id="tab-code">
+    <div class="file-row">
+      <label>Source
+        <select id="file">
+          <option value="worlds/caldera.wisp">caldera.wisp</option>
+          <option value="lisp/library.wisp">library.wisp</option>
+          <option value="lisp/primitives.wisp">primitives.wisp</option>
+          <option value="lisp/compiler.wisp">compiler.wisp</option>
+        </select>
+      </label>
+      <label class="toggle-lbl"><input type="checkbox" id="autoRun"> Auto-run</label>
+    </div>
+    <div class="code-wrap">
+      <pre class="code-mirror" aria-hidden="true"><code id="codeMirror"></code></pre>
+      <textarea spellcheck="false" rows="12" maxlength="8192" aria-label="World program"></textarea>
+    </div>
+    <div class="recipes" id="recipes"></div>
+    <div class="actions">
+      <button id="apply">Run ⌘/Ctrl ↵</button>
+      <button id="restart" title="Clear bindings and rerun all edited buffers">Restart heap</button>
+      <button id="reset">Reset all</button>
+    </div>
+    <output role="status"></output>
+    <a class="license-link" href="./runtime/NOTICE.txt">Wisp source and license (AGPL-3.0)</a>
+  </div>
+
+  <div id="tab-xray" hidden></div>
+
+  <div id="tab-tune" hidden>
+    <div class="tune-grid">
+      <div class="speed-row">
+        <span>Clock</span>
+        <button type="button" data-speed="0.25">0.25×</button>
+        <button type="button" data-speed="0.5">0.5×</button>
+        <button type="button" data-speed="1" class="on">1×</button>
+        <button type="button" data-speed="2">2×</button>
+        <button type="button" id="stepBtn" title="Advance simulation by 1 compute step">+1 Step</button>
+      </div>
+      <label class="tune-row"><span>Relief</span><input id="sl-relief" type="range" min="0" max="200" value="84"><span id="vl-relief">84%</span></label>
+      <label class="tune-row"><span>Tide</span><input id="sl-tide" type="range" min="0" max="200" value="35"><span id="vl-tide">35%</span></label>
+      <label class="tune-row"><span>Metalness</span><input id="sl-metal" type="range" min="0" max="100" value="0"><span id="vl-metal">0%</span></label>
+      <label class="tune-row"><span>Iridescence</span><input id="sl-irid" type="range" min="0" max="100" value="0"><span id="vl-irid">0%</span></label>
+      <label class="tune-row"><span>Sky Haze</span><input id="sl-haze" type="range" min="0" max="100" value="0"><span id="vl-haze">0%</span></label>
+      <label class="tune-row"><span>God Rays</span><input id="sl-rays" type="range" min="0" max="100" value="55"><span id="vl-rays">55%</span></label>
+      <label class="tune-row"><span>Fog</span><input id="sl-fog" type="range" min="0" max="100" value="45"><span id="vl-fog">45%</span></label>
+      <label class="tune-row"><span>Exposure</span><input id="sl-exp" type="range" min="50" max="200" value="100"><span id="vl-exp">100%</span></label>
+      <label class="tune-row"><span>Curvature Nil</span><input id="sl-curv" type="range" min="0" max="100" value="0"><span id="vl-curv">0%</span></label>
+      <div class="actions">
+        <button type="button" id="bakeBtn">Bake sliders into Wisp</button>
+        <button type="button" id="clearTuneBtn">Reset sliders</button>
+      </div>
+    </div>
+  </div>
 </section>
-<div id="flight" hidden><button id="home">Home</button> <button id="forward" aria-label="Fly forward">↑</button> <button id="back" aria-label="Fly backward">↓</button> <small>Drag to look · WASD fly · Q/E height</small></div>
-<footer><h1>Caldera</h1><button id="view" hidden>2D</button><button id="seed">New seed</button><button id="edit">λ Edit</button></footer>
+
+<div id="gallery" role="dialog" aria-modal="true" aria-label="World Gallery" hidden>
+  <div class="gal-sheet">
+    <div class="gal-head">
+      <h2>◈ Wisp World Gallery</h2>
+      <button type="button" id="closeGallery">Close ✕</button>
+    </div>
+    <div class="gal-grid" id="galGrid"></div>
+  </div>
+</div>
+
+<div id="toast" role="status" aria-live="polite"></div>
+
+<div id="flight" class="hud" hidden>
+  <button id="home">Home</button>
+  <button id="forward" aria-label="Fly forward">↑</button>
+  <button id="back" aria-label="Fly backward">↓</button>
+  <span id="bookmarks" class="desk-only"></span>
+  <small class="desk-only">Drag to look · WASD fly · Q/E height · T tour · G worlds · M sound</small>
+</div>
+
+<footer class="hud">
+  <div class="title-block">
+    <h1>Caldera</h1>
+    <div class="subtitle" id="subtitle">Sunset Volcanic Lake & Gate</div>
+  </div>
+  <button id="view" hidden>2D</button>
+  <button id="seed">New seed</button>
+  <button id="xrayBtn" class="desk-only">⚡ X-Ray</button>
+  <button id="edit">λ Edit</button>
+</footer>
+
 <script type="module" src="./world.js"></script>
 </html>

@@ -114,3 +114,29 @@ test('vaults and drips require scene coordinates and share the 64-unit shape bud
   assert.ok(Array.isArray(scene(pair(12))))
   assert.match(scene(pair(13)),/complex/)
 })
+
+test('write-once SSA locals enforce types, scope, depth, and linear WGSL size', () => {
+  const res = compile(['x','sin','tee','v0','add'])
+  assert.equal(res.terrain, 'let v0: f32 = sin(x); return (v0 + v0);')
+  assert.match(backend.compile([['v0'],sky,0,0]), /Undefined shader local/)
+  assert.match(backend.compile([['tee'],sky,0,0]), /operands/)
+  // Depth cannot be bypassed by chaining tee
+  assert.match(backend.compile([['x',...Array(17).fill('sin').flatMap(op => [op,'tee'])],sky,0,0]), /locals|complex/)
+  // Exceeding 8 SSA locals is rejected
+  const nine = ['x', ...Array(9).fill('tee')]
+  assert.match(backend.compile([nine,sky,0,0]), /Too many shader locals/)
+  // Type confusion on v0 (vec2 vs scalar) is rejected
+  assert.match(backend.compile([[1,2,'point','tee','v0','add'],sky,0,0]), /operands/)
+  // Repeated v0 reuse produces strictly linear WGSL
+  const chain = ['x','sin','tee','v0','add','tee','v1','add','tee','v2','add']
+  const out = compile(chain).terrain
+  assert.ok(out.includes('let v0: f32 = sin(x);') && out.length < 180)
+})
+
+test('non-Euclidean, TPMS, and fractal primitives enforce scene scope and types', () => {
+  const scene = shape => backend.compile([shape,sky,[1,1,1,'vec3'],[1]],'scene-backend-v2')
+  const ok = scene(['p',6,'t','poincare','p',2,'t','hopf',1,'smooth'])
+  assert.ok(Array.isArray(ok) && ok[0][0].includes('sdPoincare') && ok[0][0].includes('sdHopf'))
+  assert.throws(() => compile(['p',6,'t','poincare']), /Unknown/)
+  assert.match(backend.compile([['p',2,'gyroid'],sky,[1,1,1,'vec3'],[1]],'scene-backend')[0], /sdGyroid/)
+})
