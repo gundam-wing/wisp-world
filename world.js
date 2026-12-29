@@ -15,6 +15,16 @@ const gallery = $('#gallery')
 const toast = $('#toast')
 const modeEl = $('#mode')
 const telEl = $('#telemetry')
+const worldSelect = $('#worldSelect')
+
+if (worldSelect) {
+  worldSelect.innerHTML = WORLDS.map(w => `<option value="${w.id}">${w.name}</option>`).join('')
+  worldSelect.onchange = () => {
+    const id = worldSelect.value
+    worldSelect.blur()
+    switchWorldLive(id)
+  }
+}
 
 let gpu, active, templates, busy, lastWorld
 let t = 0, last = performance.now(), paused = false, offsetX = 0, seed = 17
@@ -48,14 +58,7 @@ function applyTheme(worldMeta) {
   picker.options[0].value = worldMeta.file
   picker.options[0].textContent = worldMeta.file.split('/').pop()
   paths = ['lisp/compiler.wisp', 'lisp/primitives.wisp', 'lisp/library.wisp', worldMeta.file]
-  const sw = $('#switch')
-  if (worldMeta.id === 'obsidian') {
-    sw.href = './'
-    sw.textContent = 'Caldera ↗'
-  } else {
-    sw.href = '?world=obsidian'
-    sw.textContent = 'Obsidian ↗'
-  }
+  if (worldSelect) worldSelect.value = worldMeta.id
   renderBookmarks()
   renderGallery()
 }
@@ -112,9 +115,24 @@ function setView(enabled) {
 $('#view').onclick = () => setView(!camera.enabled)
 $('#home').onclick = home
 
+const holdButtons = []
 for (const [id, key] of [['#forward', 'KeyW'], ['#back', 'KeyS']]) {
-  $(id).onpointerdown = e => { e.target.setPointerCapture(e.pointerId); keys.add(key) }
-  $(id).onlostpointercapture = () => keys.delete(key)
+  const btn = $(id)
+  holdButtons.push(btn)
+  const release = () => { keys.delete(key); btn.classList.remove('pressed') }
+  btn.addEventListener('touchstart', e => e.preventDefault(), {passive: false})
+  btn.oncontextmenu = e => e.preventDefault()
+  btn.onselectstart = e => e.preventDefault()
+  btn.onpointerdown = e => {
+    e.preventDefault()
+    stopTour()
+    try { btn.setPointerCapture(e.pointerId) } catch {}
+    keys.add(key)
+    btn.classList.add('pressed')
+  }
+  btn.onpointerup = release
+  btn.onpointercancel = release
+  btn.onlostpointercapture = release
 }
 
 function stopTour() {
@@ -150,7 +168,7 @@ addEventListener('keydown', e => {
   keys.add(e.code)
 })
 addEventListener('keyup', e => keys.delete(e.code))
-addEventListener('blur', () => keys.clear())
+addEventListener('blur', () => { keys.clear(); holdButtons.forEach(b => b.classList.remove('pressed')) })
 editor.onfocus = () => keys.clear()
 
 function fly(forward, right, up) {
