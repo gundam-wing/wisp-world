@@ -136,6 +136,11 @@ export async function webgpu(canvas, templates, lost) {
   let hdrTex, hdrView, bloomTex, bloomViews = [], prefilterGroup, bloomMipGroups = [], compositeGroup
   let hdrW = 0, hdrH = 0, mipCount = 0
   let captureQueue = []
+  let rendered = false, lastGpuMs = 0, gpuTimingInFlight = false, submitCount = 0
+  // Pre-allocated uniform scratch buffers (zero per-frame allocations; frameData stays exact length 20 for gpu-smoke.cjs)
+  const frameData = new Float32Array(20)
+  const extData = new Float32Array(24)
+  const postData = new Float32Array(8)
 
   function ensureRenderTargets(w, h) {
     if (hdrW === w && hdrH === h) return
@@ -148,7 +153,7 @@ export async function webgpu(canvas, templates, lost) {
     })
     hdrView = hdrTex.createView()
     const bw = Math.max(1, Math.ceil(w / 2)), bh = Math.max(1, Math.ceil(h / 2))
-    mipCount = Math.max(1, Math.min(software ? 3 : 5, Math.floor(Math.log2(Math.max(1, Math.min(bw, bh)))) + 1))
+    mipCount = Math.max(1, Math.min(software ? 3 : 4, Math.floor(Math.log2(Math.max(1, Math.min(bw, bh)))) + 1))
     bloomTex = device.createTexture({
       size: [bw, bh], mipLevelCount: mipCount, format: 'rgba16float',
       usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING
@@ -224,6 +229,7 @@ export async function webgpu(canvas, templates, lost) {
   }
 
   function draw(w, h, t, offset, seed, paused, camera, overrides = null, stepOnce = false) {
+    rendered = false
     if (!current || pending || dead || w < 1 || h < 1) return age
     ensureRenderTargets(w, h)
     if (software && (target?.width !== w || target.height !== h)) {
@@ -234,12 +240,10 @@ export async function webgpu(canvas, templates, lost) {
     }
     const relief = overrides?.relief ?? current.relief
     const tide = overrides?.tide ?? current.tide
-    const env = [
-      overrides?.ground ?? current.environment[0],
-      overrides?.metalness ?? current.environment[1],
-      overrides?.skyHaze ?? current.environment[2],
-      overrides?.impactRings ?? current.environment[3]
-    ]
+    const env0 = overrides?.ground ?? current.environment[0]
+    const env1 = overrides?.metalness ?? current.environment[1]
+    const env2 = overrides?.skyHaze ?? current.environment[2]
+    const env3 = overrides?.impactRings ?? current.environment[3]
     const mat = current.controls.material
     const atm = current.controls.atmosphere
     const s2 = current.controls.sim2d
@@ -263,29 +267,28 @@ export async function webgpu(canvas, templates, lost) {
       previousSimMode = simMode
     }
 
-    // EXACT 20-float write for gpu-smoke.cjs compatibility
-    device.queue.writeBuffer(uniforms, 0, new Float32Array([
-      w, h, t, offset, seed, relief / 100, tide / 100, age,
-      ...camera.position, camera.yaw, camera.pitch, Number(camera.enabled), 0, 0,
-      ...env
-    ]))
+    // EXACT 20-float write for gpu-smoke.cjs compatibility (in-place, zero allocation)
+    const camPos = camera.position
+    frameData[0] = w; frameData[1] = h; frameData[2] = t; frameData[3] = offset
+    frameData[4] = seed; frameData[5] = relief / 100; frameData[6] = tide / 100; frameData[7] = age
+    frameData[8] = camPos[0]; frameData[9] = camPos[1]; frameData[10] = camPos[2]; frameData[11] = camera.yaw
+    frameData[12] = camera.pitch; frameData[13] = Number(camera.enabled); frameData[14] = 0; frameData[15] = 0
+    frameData[16] = env0; frameData[17] = env1; frameData[18] = env2; frameData[19] = env3
+    device.queue.writeBuffer(uniforms, 0, frameData)
 
     const dtField = lastFieldStep < 0 ? 1 / 60 : Math.min(0.05, Math.max(0.008, t - lastFieldStep))
-    device.queue.writeBuffer(extUniforms, 0, new Float32Array([
-      mat[0], iridescence, mat[2], mat[3],
-      mat[4], mat[5], simMode, s2[2],
-      atm[0], fogDensity, godRays, atm[3],
-      curvature, exposure, s2[3], software ? 1 : 0,
-      simTick, dtField, fieldSize, 0,
-      0, 0, 0, 0
-    ]))
+    extData[0] = mat[0]; extData[1] = iridescence; extData[2] = mat[2]; extData[3] = mat[3]
+    extData[4] = mat[4]; extData[5] = mat[5]; extData[6] = simMode; extData[7] = s2[2]
+    extData[8] = atm[0]; extData[9] = fogDensity; extData[10] = godRays; extData[11] = atm[3]
+    extData[12] = curvature; extData[13] = exposure; extData[14] = s2[3]; extData[15] = software ? 1 : 0
+    extData[16] = simTick; extData[17] = dtField; extData[18] = fieldSize; extData[19] = 0
+    device.queue.writeBuffer(extUniforms, 0, extData)
 
     if (!paused) frameCount = (frameCount + 1) % 64
-    const bloomIntensity = camera.enabled ? (0.18 + 0.16 * env[1] + 0.18 * mat[3] + 0.14 * s2[3]) : 0.0
-    device.queue.writeBuffer(postUniforms, 0, new Float32Array([
-      0.92, 0.55, bloomIntensity, exposure * (0.95 + 0.15 * env[1]),
-      0.34 + 0.22 * env[1], camera.enabled ? 0.0028 : 0.0, camera.enabled ? 0 : 1, frameCount
-    ]))
+    const bloomIntensity = camera.enabled ? (0.18 + 0.16 * env1 + 0.18 * mat[3] + 0.14 * s2[3]) : 0.0
+    postData[0] = 0.92; postData[1] = 0.55; postData[2] = bloomIntensity; postData[3] = exposure * (0.95 + 0.15 * env1)
+    postData[4] = 0.34 + 0.22 * env1; postData[5] = camera.enabled ? 0.0028 : 0.0; postData[6] = camera.enabled ? 0 : 1; postData[7] = frameCount
+    device.queue.writeBuffer(postUniforms, 0, postData)
 
     // Pass 1: 1D Ecosystem Compute (20 Hz or single-step)
     if (stepOnce || (!paused && t - lastStep >= 1 / 20)) {
@@ -366,7 +369,10 @@ export async function webgpu(canvas, templates, lost) {
 
     const pitch = Math.ceil(w / 64) * 256
     if (software) encoder.copyTextureToBuffer({texture: target}, {buffer: staging, bytesPerRow: pitch}, [w, h])
+    const submitAt = performance.now()
     device.queue.submit([encoder.finish()])
+    rendered = true
+    submitCount++
 
     if (software) {
       pending = true
@@ -374,6 +380,7 @@ export async function webgpu(canvas, templates, lost) {
       let mapped = false
       buf.mapAsync(GPUMapMode.READ).then(() => {
         mapped = true
+        lastGpuMs = performance.now() - submitAt
         if (dead || buf !== staging) return
         const pixels = new Uint8ClampedArray(buf.getMappedRange())
         context.putImageData(new ImageData(pixels, pitch / 4, h), 0, 0)
@@ -385,15 +392,27 @@ export async function webgpu(canvas, templates, lost) {
         if (mapped) try { buf.unmap() } catch {}
         pending = false
       })
-    } else if (captureQueue.length) {
-      const url = canvas.toDataURL('image/png')
-      while (captureQueue.length) captureQueue.shift()(url)
+    } else {
+      if (!gpuTimingInFlight && (submitCount & 7) === 1 && device.queue.onSubmittedWorkDone) {
+        gpuTimingInFlight = true
+        device.queue.onSubmittedWorkDone().then(() => {
+          lastGpuMs = performance.now() - submitAt
+          gpuTimingInFlight = false
+        }).catch(() => { gpuTimingInFlight = false })
+      }
+      if (captureQueue.length) {
+        const url = canvas.toDataURL('image/png')
+        while (captureQueue.length) captureQueue.shift()(url)
+      }
     }
     return age
   }
 
   return {
     install, draw, software,
+    didRender: () => rendered,
+    gpuMs: () => lastGpuMs,
+    hasPendingCapture: () => captureQueue.length > 0,
     getAssembledWGSL: () => assembledWGSL,
     capture: cb => captureQueue.push(cb)
   }

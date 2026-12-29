@@ -136,11 +136,12 @@ fn step2d(@builtin(global_invocation_id) gid: vec3u) {
     var coreA = 0.0; var wCore = 0.0;
     for (var dy = -3; dy <= 3; dy++) {
       for (var dx = -3; dx <= 3; dx++) {
-        let r = length(vec2f(f32(dx), f32(dy)));
-        if r <= 3.6 {
+        let r2 = dx * dx + dy * dy;
+        if r2 <= 12 {
           let s = loadWrap(ix + dx, iy + dy, N);
-          let kr = bell2d(r / 3.5, 0.56, 0.20);
-          let kc = exp(-r * r * 0.55);
+          let fr2 = f32(r2);
+          let kr = bell2d(sqrt(fr2) * 0.285714, 0.56, 0.20);
+          let kc = exp(-fr2 * 0.55);
           ringA += kr * s.x;
           ringB += kr * s.y;
           wRing += kr;
