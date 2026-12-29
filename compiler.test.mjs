@@ -19,10 +19,10 @@ async function run(extra) {
 test('compile the shipped world and recompile a Wisp macro', async () => {
   assert.equal((await run('')).relief,84)
   const result = await run('(defun terrain () (turbulence "x"))')
-  assert.equal(result.terrain,'(noise(x) + (safeDiv(1.0, 2.0) * noise((x * 2.0))))')
+  assert.equal(result.terrain,'return (noise(x) + (safeDiv(1.0, 2.0) * noise((x * 2.0))));')
 })
 test('simplify nested identities in Lisp and check types before optimization', async () => {
-  assert.equal((await run('(defun terrain () (mul (add "x" 0) 1))')).terrain,'x')
+  assert.equal((await run('(defun terrain () (mul (add "x" 0) 1))')).terrain,'return x;')
   await assert.rejects(run('(defun terrain () (mul (point 1 2) 1))'), /Wrong type/)
 })
 test('live compiler changes take effect but cannot grant new GPU instructions', async () => {
@@ -57,7 +57,7 @@ test('ordinary errors are rejections and keep the same heap', async () => {
 test('kernel rules recompile with independent type and cost checks', async () => {
   const updated = await run('(defkernel weather (mul "water" 2))')
   assert.equal(updated.kernel.length,4)
-  assert.equal(updated.kernel[0],'(water * 2.0)')
+  assert.equal(updated.kernel[0],'return (water * 2.0);')
   await assert.rejects(run('(defkernel weather (rgb 1 0 0))'),/Kernel/)
   await assert.rejects(run('(defun terrain () "water")'),/Unknown shader/)
   await assert.rejects(run('(defkernel weather (add (add (ridge 1) (ridge 2)) (add (ridge 3) (ridge 4))))'),/complex/)
@@ -65,7 +65,7 @@ test('kernel rules recompile with independent type and cost checks', async () =>
 
 test('3D scene geometry is typed, scoped and bounded', async () => {
   const world = await run('(defscene scene (p) (sphere (translate p (vec3 1 2 3)) 4))')
-  assert.equal(world.scene[0],'sdSphere(movePoint(p, vec3f(1.0, 2.0, 3.0)), 4.0)')
+  assert.equal(world.scene[0],'return sdSphere(movePoint(p, vec3f(1.0, 2.0, 3.0)), 4.0);')
   await assert.rejects(run('(defscene scene (p) (sphere (rgb 1 0 0) 4))'), /Scene/)
   await assert.rejects(run('(defun terrain () "p")'), /Wrong type/)
   await assert.rejects(run('(defun compile-scene () (vector (vector "unsafe") 0 0 0))'), /Unknown shader/)
@@ -73,32 +73,41 @@ test('3D scene geometry is typed, scoped and bounded', async () => {
 
 test('materials use world coordinates without leaking them into the sky', async () => {
   const result = await run('(defun material (p) (rgb (coord-x p) (coord-y p) (coord-z p)))')
-  assert.equal(result.scene[1], 'vec3(coordX(p), coordY(p), coordZ(p))')
+  assert.equal(result.scene[1], 'return vec3(coordX(p), coordY(p), coordZ(p));')
   await assert.rejects(run('(defun sky () (rgb (coord-y "p") 1 0))'), /Unknown shader/)
 })
 
 test('the shipped Obsidian source compiles through both Wisp instances', async () => {
   const world = await run(read('worlds/obsidian.wisp'))
-  assert.equal(world.scene[0],'smoothMin(sdVault(p, 4.0, t), sdDrips(p, 4.0, t), safeDiv(3.0, 5.0))')
+  assert.equal(world.scene[0],'return smoothMin(sdVault(p, 4.0, t), sdDrips(p, 4.0, t), safeDiv(3.0, 5.0));')
 })
 
-test('environment controls are bounded uniforms even with an edited compiler', async () => {
+test('unified controls are strictly bounded uniforms even with an edited compiler', async () => {
   assert.deepEqual((await run('')).environment,[1,0,0,0])
   assert.deepEqual((await run(read('worlds/obsidian.wisp'))).environment,[0,1,1,1])
   assert.deepEqual((await run('(defun metalness () 37)')).environment,[1,.37,0,0])
-  for (const values of ['2 0 0 0','1 101 0 0','1 0 101 0','1 0 0 101','0 0 0','0 "t" 0 0']) {
-    await assert.rejects(run('(defun compile-environment () (vector '+values+'))'), /Expected ground/)
+  for (const [override, err] of [
+    ['(defun ground-enabled () 2)', /Control environment/],
+    ['(defun metalness () 101)', /Control environment/],
+    ['(defun sky-haze () 101)', /Control environment/],
+    ['(defun impact-rings () 101)', /Control environment/],
+    ['(defun sky-mood () 99)', /Control atmosphere/],
+    ['(defun audio-root () 200)', /Control audio/],
+    ['(defun compile-controls () (vector (vector 0 0 0)))', /Expected five control vectors/],
+    ['(defun compile-controls () (vector (vector 0 "t" 0 0) (vector 0 0 0 0 0 0) (vector 0 0 0 0 0 100) (vector 0 1 0 0) (vector 38 0 0 0)))', /Control environment/]
+  ]) {
+    await assert.rejects(run(override), err)
   }
 })
 
 test('rational folding, transform fusion, DAG CSE, controls, and all 6 showcase worlds compile cleanly', async () => {
   const folded = await run('(defun terrain () (add (div 1 4) (div 1 4)))')
-  assert.equal(folded.terrain, 'safeDiv(1.0, 2.0)')
+  assert.equal(folded.terrain, 'return safeDiv(1.0, 2.0);')
   const fused = await run('(defscene scene (p) (sphere (translate (translate p (vec3 1 2 3)) (vec3 4 5 6)) 2))')
-  assert.equal(fused.scene[0], 'sdSphere(movePoint(p, vec3f(5.0, 7.0, 9.0)), 2.0)')
+  assert.equal(fused.scene[0], 'return sdSphere(movePoint(p, vec3f(5.0, 7.0, 9.0)), 2.0);')
   // Caldera shares (let ((q (translate p (vec3 0 2 0)))) ...) into SSA local v0
   const cal = await run('')
-  assert.match(cal.scene[0], /^let v0: vec3f = movePoint\(p, vec3f\(0\.0, 2\.0, 0\.0\)\);/)
+  assert.match(cal.scene[0], /^let v0: vec3f = movePoint\(p, vec3f\(0\.0, 2\.0, 0\.0\)\); return /)
   assert.equal(cal.xray.budgets.shape.locals, 1)
   // All 6 showcase worlds compile cleanly with bounded controls & X-Ray telemetry
   for (const name of ['caldera','obsidian','aether','abyssal','heliostat','solstice']) {
@@ -106,7 +115,4 @@ test('rational folding, transform fusion, DAG CSE, controls, and all 6 showcase 
     assert.ok(w.controls && w.controls.audio.length === 4, name)
     assert.ok(w.xray && w.xray.budgets.shape.used <= w.xray.budgets.shape.limit, name)
   }
-  // Out-of-range extended controls fail closed
-  await assert.rejects(run('(defun sky-mood () 99)'), /Control atmosphere/)
-  await assert.rejects(run('(defun audio-root () 200)'), /Control audio/)
 })

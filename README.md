@@ -33,6 +33,5 @@ node verification/wasm.test.mjs
 node shader.test.mjs
 node compiler.test.mjs
 node live.test.mjs
-node verification/worker.mjs > /dev/null
-node verification/gpu/cave.mjs > /dev/null
+sh verification/verify.sh   # with spock-cli@0.20.0 on PATH
 ```

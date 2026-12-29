@@ -8,7 +8,7 @@ test('assembled Wisp matches the reviewed imports, memory and binary', checkPoli
 test('runtime denies non-diagnostic imports and isolates instance memories', async t => {
   checkPolicy() // Never instantiate an unreviewed artifact, even with a test filter.
   const instantiate = t.mock.method(WebAssembly, 'instantiate')
-  await Promise.all([runtime(module, 16), runtime(module, 4096)])
+  await Promise.all([runtime(module, {stringLimit: 16}), runtime(module, {stringLimit: 4096})])
   const calls = instantiate.mock.calls
   assert.equal(calls.length, 2)
   const memories = []

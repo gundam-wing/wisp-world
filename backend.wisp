@@ -180,11 +180,8 @@
     ((< budget 0) "Shader too complex")
     ((not code)
      (if (and stack (not (tail stack)) (eq? (head (head stack)) (result-type expected)))
-         (let ((final-expr (second (head stack))))
-           (list (if stmts
-                     (join-stmts (reverse stmts) (string-append "return " final-expr ";"))
-                     final-expr)
-                 budget max-d (length locals)))
+         (list (join-stmts (reverse stmts) (string-append "return " (second (head stack)) ";"))
+               budget max-d (length locals))
          "Invalid shader result"))
     ((and (or (eq? expected 'sdf) (eq? expected 'surface)) (equal? (head code) "p"))
      (execute-ssa (tail code) (cons (list 'vec3 "p" 0) stack)
@@ -234,17 +231,6 @@
          (if (string? ground) ground
              (let ((air (execute sky nil (second ground) 'color)))
                (if (string? air) air
-                   (vector (head ground) (head air) relief tide))))))))
-
-(defun world-backend-v2 (terrain sky relief tide)
-  (cond
-    ((or (equal? terrain "type-error") (equal? sky "type-error")) "Wrong type in Wisp shader")
-    ((not (and (list? terrain) (list? sky))) "Invalid instruction stream")
-    ((not (and (percent relief) (percent tide))) "Relief and tide must be integers from 0 to 200")
-    (t (let ((ground (execute terrain nil 96 'scalar)))
-         (if (string? ground) ground
-             (let ((air (execute sky nil (second ground) 'color)))
-               (if (string? air) air
                    (let ((used-g (- 96 (second ground)))
                          (used-a (- (second ground) (second air))))
                      (vector (vector (head ground) (head air) relief tide)
@@ -252,41 +238,21 @@
                                      used-a 96 (third air) (fourth-item air)))))))))))
 
 ; Separate scalar instruction budget for four fixed simulation channels.
-(defun check-kernels (streams budget outputs)
-  (cond
-    ((not streams) (apply #'vector (reverse outputs)))
-    ((not (list? (head streams))) "Expected scalar kernel")
-    (t (let ((out (execute (head streams) nil budget 'kernel)))
-         (if (string? out) out
-             (check-kernels (tail streams) (second out) (cons (head out) outputs)))))))
-
-(defun check-kernels-v2 (streams budget outputs stats)
+(defun check-kernels (streams budget outputs stats)
   (cond
     ((not streams) (vector (apply #'vector (reverse outputs)) (apply #'vector (reverse stats))))
     ((not (list? (head streams))) "Expected scalar kernel")
     (t (let ((out (execute (head streams) nil budget 'kernel)))
          (if (string? out) out
              (let ((used (- budget (second out))))
-               (check-kernels-v2 (tail streams) (second out)
-                                 (cons (head out) outputs)
-                                 (cons (fourth-item out) (cons (third out) (cons 96 (cons used stats)))))))))))
+               (check-kernels (tail streams) (second out)
+                              (cons (head out) outputs)
+                              (cons (fourth-item out) (cons (third out) (cons 96 (cons used stats)))))))))))
 
 (defun kernel-backend (weather erosion growth adaptation)
-  (check-kernels (list weather erosion growth adaptation) 96 nil))
+  (check-kernels (list weather erosion growth adaptation) 96 nil nil))
 
-(defun kernel-backend-v2 (weather erosion growth adaptation)
-  (check-kernels-v2 (list weather erosion growth adaptation) 96 nil nil))
-
-(defun scene-check (streams types limits outputs)
-  (cond
-    ((not streams) (apply #'vector (reverse outputs)))
-    ((not (list? (head streams))) "Wrong type in scene")
-    (t (let ((out (execute (head streams) nil (head limits) (head types))))
-         (if (string? out) out
-             (scene-check (tail streams) (tail types) (tail limits)
-                          (cons (head out) outputs)))))))
-
-(defun scene-check-v2 (streams types limits outputs stats)
+(defun scene-check (streams types limits outputs stats)
   (cond
     ((not streams) (vector (apply #'vector (reverse outputs)) (apply #'vector (reverse stats))))
     ((not (list? (head streams))) "Wrong type in scene")
@@ -294,14 +260,10 @@
               (out (execute (head streams) nil lim (head types))))
          (if (string? out) out
              (let ((used (- lim (second out))))
-               (scene-check-v2 (tail streams) (tail types) (tail limits)
-                               (cons (head out) outputs)
-                               (cons (fourth-item out) (cons (third out) (cons lim (cons used stats)))))))))))
+               (scene-check (tail streams) (tail types) (tail limits)
+                            (cons (head out) outputs)
+                            (cons (fourth-item out) (cons (third out) (cons lim (cons used stats)))))))))))
 
 (defun scene-backend (shape surface sun power)
   (scene-check (list shape surface sun power) '(sdf surface vec3 scalar)
-               '(64 32 24 16) nil))
-
-(defun scene-backend-v2 (shape surface sun power)
-  (scene-check-v2 (list shape surface sun power) '(sdf surface vec3 scalar)
-                  '(192 96 48 24) nil nil))
+               '(192 96 48 24) nil nil))

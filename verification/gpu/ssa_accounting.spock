@@ -1,0 +1,100 @@
+// Inductive safety proof for write-once SSA register accounting in backend.wisp.
+// Proves that tee and register reads preserve expression depth (<= 16), cap
+// locals at 8 (bounding WGSL statement count linearly), and conserve the budget.
+const CHILD: Nat;
+const COST: Nat;
+const LIMIT: Nat;
+
+struct State {
+    deepest: Nat,
+    depth: Nat,
+    max_depth: Nat,
+    locals: Nat,
+    max_local_depth: Nat,
+    remaining: Nat,
+    spent: Nat,
+}
+
+impl State {
+    action init() -> State {
+        require LIMIT <= 192;
+        State {
+            deepest: 0,
+            depth: 1,
+            max_depth: 0,
+            locals: 0,
+            max_local_depth: 0,
+            remaining: LIMIT,
+            spent: 0,
+        }
+    }
+
+    // Operand consumption in consume(): folds child depth and rejects > 16.
+    action consume(self) -> State {
+        let next_depth = if self.depth > CHILD { self.depth } else { CHILD + 1 };
+        require next_depth <= 16;
+        let next_deepest = if self.deepest > CHILD { self.deepest } else { CHILD };
+        let next_max = if next_depth > self.max_depth { next_depth } else { self.max_depth };
+        Self { ..self, depth: next_depth, deepest: next_deepest, max_depth: next_max }
+    }
+
+    // Write-once SSA bind ("tee"): spends 1 unit, requires locals < 8, preserves depth.
+    action tee(self) -> State {
+        require self.locals < 8 && self.remaining >= 1 && CHILD <= 16;
+        let next_local_d = if CHILD > self.max_local_depth { CHILD } else { self.max_local_depth };
+        Self {
+            ..self,
+            locals: self.locals + 1,
+            max_local_depth: next_local_d,
+            remaining: self.remaining - 1,
+            spent: self.spent + 1,
+        }
+    }
+
+    // SSA register read ("v0".."v7"): spends 1 unit, requires at least 1 defined local,
+    // and pushes its stored depth (bounded by max_local_depth <= 16).
+    action load_local(self) -> State {
+        require self.locals >= 1 && self.remaining >= 1;
+        let next_max = if self.max_local_depth > self.max_depth { self.max_local_depth } else { self.max_depth };
+        Self {
+            ..self,
+            max_depth: next_max,
+            remaining: self.remaining - 1,
+            spent: self.spent + 1,
+        }
+    }
+
+    // Arbitrary positive opcode cost charge.
+    action charge(self) -> State {
+        require COST > 0 && COST <= self.remaining;
+        Self { ..self, remaining: self.remaining - COST, spent: self.spent + COST }
+    }
+
+    // Next instruction resets local operand fold depth while keeping budget and locals.
+    action begin(self) -> State {
+        Self { ..self, depth: 1, deepest: 0 }
+    }
+
+    action next(self) -> State {
+        any { self.consume(), self.tee(), self.load_local(), self.charge(), self.begin() }
+    }
+
+    fn safe(self) -> Bool {
+        self.depth == self.deepest + 1
+        && self.depth <= 16
+        && self.max_depth <= 16
+        && self.max_local_depth <= 16
+        && self.locals <= 8
+        && self.locals <= self.spent
+        && self.remaining + self.spent == LIMIT
+        && self.spent <= LIMIT
+    }
+}
+
+model ssa_accounting {
+    init = State::init;
+    next = State::next;
+    invariants = [State::safe];
+    inductive = [State::safe];
+    deadlock = false;
+}

@@ -29,6 +29,21 @@ for trace in "$tmp"/mutant-*.jsonl; do
   echo "Detected ${trace##*/}"
 done
 
+spock prove gpu/ssa_accounting.spock
+spock check gpu/ssa.spock --model small
+node gpu/ssa.mjs "$tmp" > "$tmp/ssa"
+spock trace gpu/ssa.spock --model backend "$tmp/ssa" --require-all-actions
+for trace in "$tmp"/ssa-mutant-*.jsonl; do
+  if spock trace gpu/ssa.spock --model backend "$trace" > "$tmp/out" 2>&1; then
+    echo "Missed SSA mutation $trace" >&2
+    exit 1
+  fi
+  last=$(awk 'END {print NR}' "$trace")
+  grep -F "matches line $last " "$tmp/out" >/dev/null &&
+    grep -F 'accepted = false' "$tmp/out" >/dev/null || { cat "$tmp/out"; exit 1; }
+  echo "Detected ${trace##*/}"
+done
+
 spock check gpu/cave.spock
 node gpu/cave.mjs > "$tmp/cave"
 spock trace gpu/cave.spock "$tmp/cave" --require-all-actions

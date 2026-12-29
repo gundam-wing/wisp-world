@@ -1,13 +1,7 @@
 import {runtime, Rejected} from './runtime.js'
 
-const DEFAULT_CONTROLS = {
-  material: [0.48, 0, 0.38, 0, 0, 0],
-  atmosphere: [0, 0.45, 0.55, 0.60, 0, 1.0],
-  sim2d: [0, 1, 0, 0],
-  audio: [38, 0, 45, 25]
-}
-
 const CONTROL_SCHEMAS = [
+  ['environment', [[0,1,1],[0,100,100],[0,100,100],[0,100,100]]],
   ['material', [[0,100,100],[0,100,100],[0,1200,1000],[0,100,100],[0,100,100],[0,100,100]]],
   ['atmosphere', [[0,6,1],[0,100,100],[0,100,100],[0,100,100],[0,100,100],[50,200,100]]],
   ['sim2d', [[0,3,1],[1,6,1],[0,100,100],[0,100,100]]],
@@ -15,9 +9,10 @@ const CONTROL_SCHEMAS = [
 ]
 
 function validateControls(raw) {
-  if (!Array.isArray(raw) || raw.length !== 4) return 'Expected four control vectors'
+  if (!Array.isArray(raw) || raw.length !== CONTROL_SCHEMAS.length)
+    return 'Expected five control vectors'
   const out = {}
-  for (let i = 0; i < 4; i++) {
+  for (let i = 0; i < CONTROL_SCHEMAS.length; i++) {
     const [name, rules] = CONTROL_SCHEMAS[i]
     const vec = raw[i]
     if (!Array.isArray(vec) || vec.length !== rules.length) return 'Invalid ' + name + ' controls'
@@ -55,29 +50,19 @@ async function boot() {
   return files => {
     const t0 = performance.now()
     const worldIR = world.run(files)
-    const renderPack = backend.compile(worldIR, 'world-backend-v2')
+    const renderPack = backend.compile(worldIR, 'backend')
     if (typeof renderPack === 'string') return renderPack
     const kernelIR = world.kernel()
-    const kernelPack = backend.compile(kernelIR, 'kernel-backend-v2')
+    const kernelPack = backend.compile(kernelIR, 'kernel-backend')
     if (typeof kernelPack === 'string') return 'Kernel: ' + kernelPack
     const sceneIR = world.scene()
-    const scenePack = backend.compile(sceneIR, 'scene-backend-v2')
+    const scenePack = backend.compile(sceneIR, 'scene-backend')
     if (typeof scenePack === 'string') return 'Scene: ' + scenePack
-    // Only numeric uniforms cross this boundary. Never splice settings into WGSL.
-    const settings = world.environment()
-    if (!Array.isArray(settings) || settings.length !== 4 ||
-        !settings.every(n => Number.isInteger(n) && n >= 0 && n <= 100) ||
-        settings[0] > 1) return 'Expected ground 0 or 1 and three percentages from 0 to 100'
-    const [ground,...percent] = settings
-    let controls = DEFAULT_CONTROLS
-    try {
-      const raw = world.controls()
-      const checked = validateControls(raw)
-      if (typeof checked === 'string') return checked
-      controls = checked
-    } catch (error) {
-      if (!(error instanceof Rejected && /COMPILE-CONTROLS/.test(error.message))) throw error
-    }
+    // Fail-closed numeric uniform validation. Never splice settings into WGSL.
+    const checked = validateControls(world.controls())
+    if (typeof checked === 'string') return checked
+    const {environment, material, atmosphere, sim2d, audio} = checked
+    const controls = {material, atmosphere, sim2d, audio}
     const [render, worldStats] = renderPack
     const [kernel, kernelStats] = kernelPack
     const [scene, sceneStats] = scenePack
@@ -95,7 +80,7 @@ async function boot() {
         ...packStats(sceneStats, ['shape', 'material', 'sunDir', 'sunPower'])
       }
     }
-    return [...render, kernel, scene, [ground,...percent.map(n => n/100)], controls, xray]
+    return [...render, kernel, scene, environment, controls, xray]
   }
 }
 

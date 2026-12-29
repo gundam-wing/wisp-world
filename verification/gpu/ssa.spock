@@ -1,0 +1,143 @@
+// Write-once SSA stack machine model for backend.wisp's execute-ssa.
+// Fixed sky (0 0 0 rgb) reserves 4 units from BUDGET.
+// Opcodes:
+//   0: literal 1         (cost 1, scalar, depth 0)
+//   1: sin               (cost 1, scalar -> scalar)
+//   2: add               (cost 1, scalar x scalar -> scalar)
+//   3: point             (cost 1, scalar x scalar -> vec2)
+//   4: length            (cost 1, vec2 -> scalar)
+//   5: tee               (cost 1, bind top -> next local vK, preserving type & depth)
+//   6..13: v0..v7        (cost 1, push local[op - 6] with preserved type & depth)
+//   14: vec3              (scene-only opcode, rejected in terrain scope)
+//   15: coord-x           (scene-only opcode, rejected in terrain scope)
+const BUDGET: Int;
+const MAX_LOCALS: Int;
+const MAX_DEPTH: Int;
+
+struct Item { vector: Bool, depth: Int }
+
+struct State {
+    stack: Seq<Item>,
+    locals: Seq<Item>,
+    left: Int,
+    max_depth: Int,
+    failed: Bool,
+    accepted: Bool,
+}
+
+impl State {
+    action init() -> State {
+        State {
+            stack: [],
+            locals: [],
+            left: BUDGET,
+            max_depth: 0,
+            failed: false,
+            accepted: false,
+        }
+    }
+
+    action step(self, op: Int) -> State {
+        let size = self.stack.len();
+        let nloc = self.locals.len();
+        if self.failed || op < 0 || op >= 14 || self.left < 1 {
+            Self { ..self, failed: true, accepted: false }
+        } else if op == 5 {
+            // Write-once SSA bind ("tee"): preserves both type and depth!
+            if size < 1 || nloc >= MAX_LOCALS {
+                Self { ..self, failed: true, accepted: false }
+            } else {
+                let top = self.stack[size - 1];
+                State {
+                    stack: self.stack,
+                    locals: self.locals.push(top),
+                    left: self.left - 1,
+                    max_depth: self.max_depth,
+                    failed: false,
+                    accepted: false,
+                }
+            }
+        } else if op >= 6 {
+            // SSA register read ("v0".."v7"): pushes stored type and depth!
+            let idx = op - 6;
+            if idx >= nloc {
+                Self { ..self, failed: true, accepted: false }
+            } else {
+                let slot = self.locals[idx];
+                State {
+                    stack: self.stack.push(slot),
+                    locals: self.locals,
+                    left: self.left - 1,
+                    max_depth: self.max_depth,
+                    failed: false,
+                    accepted: false,
+                }
+            }
+        } else {
+            let binary = op == 2 || op == 3;
+            let arity = if op == 0 { 0 } else { if binary { 2 } else { 1 } };
+            if size < arity {
+                Self { ..self, failed: true, accepted: false }
+            } else {
+                let a = if arity > 0 { self.stack[size - 1] } else { Item { vector: false, depth: 0 } };
+                let b = if binary { self.stack[size - 2] } else { Item { vector: false, depth: 0 } };
+                let deepest = if a.depth > b.depth { a.depth } else { b.depth };
+                let depth = if op == 0 { 0 } else { deepest + 1 };
+                if a.vector != (op == 4) || b.vector || depth > MAX_DEPTH {
+                    Self { ..self, failed: true, accepted: false }
+                } else {
+                    let item = Item { vector: op == 3, depth: depth };
+                    let next_max = if depth > self.max_depth { depth } else { self.max_depth };
+                    State {
+                        stack: self.stack.slice(0, size - arity).push(item),
+                        locals: self.locals,
+                        left: self.left - 1,
+                        max_depth: next_max,
+                        failed: false,
+                        accepted: false,
+                    }
+                }
+            }
+        }
+    }
+
+    action finish(self) -> State {
+        let valid = !self.failed && self.left >= 4 && self.stack.len() == 1 && !self.stack[0].vector;
+        State {
+            stack: [],
+            locals: [],
+            left: BUDGET,
+            max_depth: 0,
+            failed: false,
+            accepted: valid,
+        }
+    }
+
+    action next(self) -> State {
+        any { any op in 0..=15 { self.step(op) }, self.finish() }
+    }
+
+    fn bounded(self) -> Bool {
+        self.left >= 0
+        && self.locals.len() <= MAX_LOCALS
+        && self.max_depth <= MAX_DEPTH
+        && self.stack.len() + self.left <= BUDGET
+        && self.locals.len() + self.left <= BUDGET
+    }
+}
+
+model small {
+    const BUDGET = 8;
+    const MAX_LOCALS = 2;
+    const MAX_DEPTH = 4;
+    init = State::init;
+    next = State::next;
+    invariants = [State::bounded];
+}
+
+model backend {
+    ..small;
+    const BUDGET = 96;
+    const MAX_LOCALS = 8;
+    const MAX_DEPTH = 16;
+}

@@ -181,14 +181,12 @@ export async function webgpu(canvas, templates, lost) {
     })
   }
 
-  function toBody(s) { return s.startsWith('let ') ? s : 'return ' + s + ';' }
-
   async function install({terrain, sky, kernel, scene, environment, controls, relief, tide}) {
-    const [WEATHER, EROSION, GROWTH, ADAPTATION] = kernel.map(toBody)
-    const [SHAPE, MATERIAL, SUN_DIR, SUN_POWER] = scene.map(toBody)
+    const [WEATHER, EROSION, GROWTH, ADAPTATION] = kernel
+    const [SHAPE, MATERIAL, SUN_DIR, SUN_POWER] = scene
     const expressions = {
       SHAPE, MATERIAL, SUN_DIR, SUN_POWER,
-      EXPRESSION: toBody(terrain), SKY_COLOR: toBody(sky),
+      EXPRESSION: terrain, SKY_COLOR: sky,
       WEATHER, EROSION, GROWTH, ADAPTATION
     }
     const code = sceneTemplate.replace(
@@ -214,12 +212,7 @@ export async function webgpu(canvas, templates, lost) {
     const valErr = await device.popErrorScope().catch(() => null)
     if (valErr) throw Error(valErr.message)
     assembledWGSL = code
-    const ctrl = controls || {
-      material: [0.48, 0, 0.38, 0, 0, 0],
-      atmosphere: [0, 0.45, 0.55, 0.60, 0, 1.0],
-      sim2d: [0, 1, 0, 0]
-    }
-    current = {compute, render, relief, tide, environment, controls: ctrl}
+    current = {compute, render, relief, tide, environment, controls}
   }
 
   function clearFieldTextures(encoder) {

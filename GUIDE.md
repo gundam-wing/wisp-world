@@ -52,7 +52,7 @@ Helper combinators in `lisp/library.wisp` include `wave`, `pulse`, `turbulence`,
 
 ## Rendering, Simulation & Budgets
 
-- **Trusted Budgets**: `world-backend-v2` shares `96` units across `terrain` + `sky`; `kernel-backend-v2` shares `96` units across the four 1D ecological kernels; `scene-backend-v2` budgets `192` (`scene`), `96` (`material`), `48` (`sun-direction`), and `24` (`sun-power`). All channels enforce expression depth `<= 16` and at most `8` write-once SSA locals (`v0`–`v7`) so generated WGSL stays linear in bytecode size. Legacy v1 entrypoints (`backend`, `kernel-backend`, `scene-backend`) remain intact for formal verification replay.
+- **Trusted Budgets**: The canonical `backend` shares `96` units across `terrain` + `sky`; `kernel-backend` shares `96` units across the four 1D ecological kernels; `scene-backend` budgets `192` (`scene`), `96` (`material`), `48` (`sun-direction`), and `24` (`sun-power`). All channels emit canonical WGSL function bodies (`[let v0..vK;] return <expr>;`), enforce expression depth `<= 16`, and cap write-once SSA locals at `8` (`v0`–`v7`) so generated WGSL stays linear in bytecode size.
 - **Multi-Pass HDR Pipeline**: `gpu.js` renders 3D scenes to an `rgba16float` HDR buffer using Enhanced Sphere Tracing (Keinert over-relaxation + adaptive $\omega$ + Galin braking + 4-step bisection + 2-layer cone AA), runs ping-pong `rgba16float` 2D compute passes (`sim2d.wgsl`), and composites Karis-filtered Dual Kawase bloom, Troy Sobotka Minimal AgX tone mapping, optical vignette, and TPDF IGN dithering (`post.wgsl`).
 - **Software Adapters**: On software WebGPU adapters, frames pass through a readback buffer for display (`600px` cap); hardware adapters present directly (`1080px` 3D / `1400px` 2D).
 
@@ -62,16 +62,14 @@ One worker instantiates the reviewed, SHA-256-pinned Wisp Wasm binary twice with
 
 [Wisp](https://github.com/mbrock/wisp) is licensed under AGPL-3.0-or-later; see `vendor/wisp/NOTICE.txt`.
 
-Run the full Node test and verification suite after `sh setup.sh`:
+Run the full Node test suite and Spock 0.20.0 formal verification suite after `sh setup.sh`:
 
 ```sh
 node verification/wasm.test.mjs
 node shader.test.mjs
 node compiler.test.mjs
 node live.test.mjs
-node verification/worker.mjs > /dev/null
-node verification/gpu/cave.mjs > /dev/null
-mkdir -p /tmp/wisp-replay && node verification/gpu/replay.mjs /tmp/wisp-replay > /dev/null && rm -rf /tmp/wisp-replay
+sh verification/verify.sh
 ```
 
 With Playwright and the local server on port `8111`, run `node smoke.cjs` and `node gpu-smoke.cjs` (set `CHROMIUM` to use a system browser).

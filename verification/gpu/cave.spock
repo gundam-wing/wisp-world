@@ -1,5 +1,6 @@
-// Each push is a well-typed [p, radius, clock, opcode] block. Each
-// smooth union consumes two distances plus a scalar smoothing literal.
+// Scene shape budget machine (192-unit canonical budget in backend.wisp).
+// Kinds: 0 = vault (21), 1 = drips (27), 2 = poincare (25), 3 = hopf (17).
+// Each smooth union consumes two distances plus a scalar smoothing literal (4).
 struct State { count: Nat, spent: Nat, failed: Bool, accepted: Bool }
 
 impl State {
@@ -7,20 +8,23 @@ impl State {
         State { count: 0, spent: 0, failed: false, accepted: false }
     }
 
-    action push(self, drops: Bool) -> State {
-        let cost = if drops { 27 } else { 21 };
-        if self.failed || self.spent + cost > 64 {
+    action push(self, kind: Int) -> State {
+        let cost = if kind == 0 { 21 }
+                   else if kind == 1 { 27 }
+                   else if kind == 2 { 25 }
+                   else { 17 };
+        if self.failed || kind < 0 || kind > 3 || self.spent + cost > 192 {
             Self { ..self, failed: true, accepted: false }
         } else {
-            State { count: self.count+1, spent: self.spent+cost, failed: false, accepted: false }
+            State { count: self.count + 1, spent: self.spent + cost, failed: false, accepted: false }
         }
     }
 
     action merge(self) -> State {
-        if self.failed || self.count < 2 || self.spent + 4 > 64 {
+        if self.failed || self.count < 2 || self.spent + 4 > 192 {
             Self { ..self, failed: true, accepted: false }
         } else {
-            Self { ..self, count: self.count-1, spent: self.spent+4, accepted: false }
+            Self { ..self, count: self.count - 1, spent: self.spent + 4, accepted: false }
         }
     }
 
@@ -29,11 +33,11 @@ impl State {
     }
 
     action next(self) -> State {
-        any { self.push(true), self.push(false), self.merge(), self.finish() }
+        any { any k in 0..=3 { self.push(k) }, self.merge(), self.finish() }
     }
 
     fn bounded(self) -> Bool {
-        self.spent <= 64 && self.count <= 3
+        self.spent <= 192 && self.count <= 11
     }
 }
 

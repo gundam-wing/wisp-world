@@ -1,9 +1,7 @@
 export class Rejected extends Error {}
 
-export async function runtime(module, limitOrOptions) {
-  const opts = typeof limitOrOptions === 'number'
-    ? {stringLimit: limitOrOptions, maxNodes: 160, maxDepth: 2, maxRootLen: 4, maxVecLen: 96}
-    : {stringLimit: 16, maxNodes: 160, maxDepth: 2, maxRootLen: 4, maxVecLen: 96, ...limitOrOptions}
+export async function runtime(module, options = {}) {
+  const opts = {stringLimit: 16, maxNodes: 160, maxDepth: 2, maxRootLen: 4, maxVecLen: 96, ...options}
   const imports = {dom: {}, wasi_snapshot_preview1: {}}
   for (const {module: ns, name} of WebAssembly.Module.imports(module)) {
     imports[ns][name] = () => { throw Error('Host capability denied') }
@@ -148,5 +146,5 @@ export async function runtime(module, limitOrOptions) {
     if (result === nil) throw diagnostic(entry + ' returned nil')
     return decodeResult(result)
   }
-  return {load,run,compile,environment:() => invoke('(compile-environment)'),controls:() => invoke('(compile-controls)'),scene:() => invoke('(compile-scene)'),kernel:() => invoke('(compile-kernel)')}
+  return {load,run,compile,controls:() => invoke('(compile-controls)'),scene:() => invoke('(compile-scene)'),kernel:() => invoke('(compile-kernel)')}
 }
