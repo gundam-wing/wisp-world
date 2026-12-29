@@ -76,19 +76,31 @@ export function highlightWGSL(src) {
 }
 
 export function bindEditorOverlay(textarea, preCode, badgeEl, onChange) {
+  const pre = preCode.parentElement
+  function syncScroll() {
+    pre.scrollTop = textarea.scrollTop
+    pre.scrollLeft = textarea.scrollLeft
+  }
+  function scheduleScrollSync() {
+    syncScroll()
+    requestAnimationFrame(syncScroll)
+  }
   function sync() {
     const {html, balanced} = highlightLisp(textarea.value)
     preCode.innerHTML = html
-    preCode.parentElement.scrollTop = textarea.scrollTop
-    preCode.parentElement.scrollLeft = textarea.scrollLeft
+    syncScroll()
     if (badgeEl) {
       badgeEl.textContent = balanced ? '()' : '(!)'
       badgeEl.classList.toggle('warn', !balanced)
     }
   }
-  textarea.addEventListener('scroll', () => {
-    preCode.parentElement.scrollTop = textarea.scrollTop
-    preCode.parentElement.scrollLeft = textarea.scrollLeft
+  textarea.addEventListener('scroll', syncScroll, {passive: true})
+  textarea.addEventListener('focus', scheduleScrollSync)
+  textarea.addEventListener('input', scheduleScrollSync)
+  textarea.addEventListener('keyup', scheduleScrollSync)
+  textarea.addEventListener('pointerup', scheduleScrollSync)
+  document.addEventListener('selectionchange', () => {
+    if (document.activeElement === textarea) scheduleScrollSync()
   })
   textarea.addEventListener('keydown', e => {
     if (e.key === 'Tab') {
