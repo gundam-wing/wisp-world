@@ -84,34 +84,42 @@ export function createXray(container, getFullWGSL) {
     updatePerf(0, 0, 0, false, 0)
   }
 
-  function updatePerf(dtMs, w, h, software, age) {
+  function updatePerf(dtMs, w, h, software, age, drs = 1, gpuMs = 0) {
     if (dtMs > 0) {
-      frameMs[framePtr] = Math.min(80, dtMs)
+      frameMs[framePtr] = Math.min(2000, dtMs)
       framePtr = (framePtr + 1) % frameMs.length
       frameSamples = Math.min(frameMs.length, frameSamples + 1)
     }
     const host = container.querySelector('#xr-perf')
     if (!host) return
-    let sum = 0, pts = ''
+    let sum = 0, maxVal = 40
     for (let i = 0; i < frameMs.length; i++) {
       const v = frameMs[(framePtr + i) % frameMs.length]
       sum += v
+      if (v > maxVal) maxVal = v
+    }
+    let pts = ''
+    for (let i = 0; i < frameMs.length; i++) {
+      const v = frameMs[(framePtr + i) % frameMs.length]
       const x = (i / (frameMs.length - 1)) * 120
-      const y = 20 - Math.min(18, (v / 40) * 18)
+      const y = 20 - Math.min(18, (v / maxVal) * 18)
       pts += `${x.toFixed(1)},${y.toFixed(1)} `
     }
     const avg = frameSamples > 0 ? sum / frameSamples : 16.7
-    const fps = Math.min(240, Math.round(1000 / Math.max(4, avg)))
+    const fps = 1000 / Math.max(1, avg)
+    const fpsStr = fps >= 10 ? String(Math.round(fps)) : fps.toFixed(1)
+    const drsStr = drs < 0.99 ? ` (${Math.round(drs * 100)}%)` : ''
+    const gpuStr = gpuMs > 0 && !software ? ` · GPU ${Math.round(gpuMs)}ms` : ''
     const genPct = Math.round(((age % 80) / 80) * 100)
     host.innerHTML = `
       <svg viewBox="0 0 120 22" width="120" height="22" aria-hidden="true">
         <polyline fill="none" stroke="currentColor" stroke-width="1.4" points="${pts}"/>
       </svg>
-      <span>${fps} fps · ${w}×${h} · ${software ? 'SwiftShader' : 'GPU'} · gen ${genPct}%</span>`
+      <span>${fpsStr} fps (${Math.round(avg)}ms${gpuStr}) · ${w}×${h}${drsStr} · ${software ? 'SwiftShader' : 'GPU'} · gen ${genPct}%</span>`
   }
 
   return {
     setWorld(world) { lastWorld = world; render() },
-    tick(dtMs, w, h, software, age) { updatePerf(dtMs, w, h, software, age) }
+    tick(dtMs, w, h, software, age, drs = 1, gpuMs = 0) { updatePerf(dtMs, w, h, software, age, drs, gpuMs) }
   }
 }

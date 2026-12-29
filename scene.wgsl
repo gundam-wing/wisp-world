@@ -112,6 +112,8 @@ fn sdSchwarzP(p:vec3f,freq:f32)->f32 {
   return (c.x+c.y+c.z)*(.57735027/s);
 }
 fn sdKifs(p:vec3f,angle:f32,offset:vec3f)->f32 {
+  let dB=length(p)-(length(offset)+2.1);
+  if dB>.20 { return dB; }
   var q=p; var s=1.;
   let c=cos(angle); let sn=sin(angle);
   for(var i=0;i<6;i++){
@@ -126,6 +128,8 @@ fn sdKifs(p:vec3f,angle:f32,offset:vec3f)->f32 {
   return sdBox(q,vec3f(1.))/s;
 }
 fn sdMenger(p:vec3f,angle:f32)->f32 {
+  let dB=length(p)-1.80;
+  if dB>.18 { return dB; }
   var q=p; var s=1.;
   let c=cos(angle); let sn=sin(angle);
   for(var i=0;i<4;i++){
@@ -153,6 +157,8 @@ fn sdApollonian(p:vec3f,scaleFactor:f32)->f32 {
 // Exact {4,3,5} Order-5 Hyperbolic Cubic Honeycomb in the Poincare Ball with periodic Mobius geodesic flow
 fn sdPoincare(p:vec3f,r:f32,clock:f32)->f32 {
   let R=clamp(r,2.,16.);
+  let dB=length(p)-R*.80;
+  if dB>.12 { return dB; }
   var q=p/R;
   var scale=1./R;
   let a=tanh((fract(clock*.11)-.5)*.53063753);
@@ -181,7 +187,7 @@ fn sdPoincare(p:vec3f,r:f32,clock:f32)->f32 {
   let rib=length(vec2f(df,de))-.026;
   let node=length(q-vec3f(.3154617))-.048;
   let cell=smoothMin(rib,node,.018);
-  return max(.78*cell/scale, length(p)-R*.80);
+  return max(.78*cell/scale, dB);
 }
 // Exact 4D Stereographic S^3 Clifford Torus & Braided Hopf Fibration (zero loops!)
 fn sdHopf(p:vec3f,r:f32,clock:f32)->f32 {
@@ -201,6 +207,8 @@ fn sdHopf(p:vec3f,r:f32,clock:f32)->f32 {
 }
 fn sdKleinian(p:vec3f,r:f32,clock:f32)->f32 {
   let R=clamp(r,1.,6.);
+  let dB=length(p)-R*2.4;
+  if dB>.15 { return dB; }
   var q=p/R; var scale=1./R;
   let bend=1.+.08*sin(clock*.38);
   for(var i=0;i<7;i++){
@@ -208,7 +216,7 @@ fn sdKleinian(p:vec3f,r:f32,clock:f32)->f32 {
     let k=max(bend/max(dot(q,q),.0001),1.);
     q*=k; scale*=k;
   }
-  return max(.75*(length(q.xz)-.42)/scale, length(p)-R*2.4);
+  return max(.75*(length(q.xz)-.42)/scale, dB);
 }
 fn cutShape(a:f32,b:f32)->f32 { return max(a,-b); }
 fn smoothMin(a:f32,b:f32,k:f32)->f32 {
@@ -272,13 +280,12 @@ fn domainFade2D(xz:vec2f)->f32 {
 
 // ---- Slab-Culled Musgrave Ridged-Hybrid + Living 2D Terrain ----
 fn landBoundY()->f32 {
-  return 0.72 + 2.65*frame.relief + 0.85*ext.matB.w;
+  return 0.72 + 2.65*frame.relief + 0.90*ext.matB.w;
 }
 fn land(p:vec3f)->f32 {
   let r=length(p.xz*vec2f(1.,.52));
   let bank=smoothstep(2.5,10.,r);
   let eco=ecosystem(p);
-  let f2=sampleField2D(p.xz);
   let simMode=i32(round(ext.matB.z));
   var height=-.84 - eco.y*.55;
   var slope=.35;
@@ -290,11 +297,14 @@ fn land(p:vec3f)->f32 {
     height+=bank*(1.30+hills*frame.relief*1.55);
     slope=.55+(1.95*bank+.4*select(0.,1.,r<10.))*frame.relief;
   }
-  if simMode==1 || simMode==2 {
-    height+=ext.matB.w*(.55*f2.z + .32*f2.y)*smoothstep(1.2,5.5,r);
-    slope+=ext.matB.w*.65;
-  } else if simMode==3 {
-    height-=f2.x*.65*domainFade2D(p.xz);
+  if simMode>=1 {
+    let f2=sampleField2D(p.xz);
+    if simMode==1 || simMode==2 {
+      height+=ext.matB.w*(.55*f2.z + .32*f2.y)*smoothstep(1.2,5.5,r);
+      slope+=ext.matB.w*.65;
+    } else if simMode==3 {
+      height-=f2.x*.65*domainFade2D(p.xz);
+    }
   }
   return (p.y-height)*inverseSqrt(1.+slope*slope);
 }
@@ -328,7 +338,7 @@ fn rayPos(origin:vec3f,dir:vec3f,t:f32)->vec3f {
 }
 
 // ---- Depth-Adaptive Shimmer-Free Normal + Free Local Lipschitz Scale ----
-fn normalAndScale(p:vec3f,depth:f32,dir:vec3f,pixelRadius:f32)->vec4f {
+fn normalAndScale(p:vec3f,depth:f32,dir:vec3f,pixelRadius:f32,isPrimary:bool)->vec4f {
   let eps=clamp(depth*pixelRadius*.55, .001, .035);
   var grad=vec3f(0.);
   for(var i=0u;i<4u;i++){
@@ -339,7 +349,7 @@ fn normalAndScale(p:vec3f,depth:f32,dir:vec3f,pixelRadius:f32)->vec4f {
   if mag<1e-6 { return vec4f(0.,1.,0.,1.); }
   let L=clamp(mag/(4.*.57735*.57735*eps), .25, 1.35);
   let geoN=grad/mag;
-  if frame.metalness<=0. || frame.relief<=0. { return vec4f(geoN, L); }
+  if !isPrimary || frame.metalness<=0. || frame.relief<=0. { return vec4f(geoN, L); }
   let ndotv=max(0.,dot(geoN,-dir));
   let footprint=depth*pixelRadius/max(ndotv,.12);
   let rippleFade=exp(-footprint*10.)*smoothstep(.02,.30,ndotv);
@@ -444,21 +454,35 @@ fn sunTransmittance(sunY:f32,sp:SkyParams)->vec3f {
   let tau=sp.betaR*odR+vec3f(.008396*odM)+sp.betaO*odO;
   return exp(-min(tau,vec3f(40.)))*smoothstep(-.06,.015,sunY);
 }
-fn fastSky(dir:vec3f,sun:vec3f,power:f32,sp:SkyParams)->vec3f {
+struct SunSkyCache {
+  tSun: vec3f,
+  tSunClamped: vec3f,
+  tHigh: vec3f,
+  day: f32,
+}
+fn makeSunSky(sunY:f32,sp:SkyParams)->SunSkyCache {
+  let sy=max(sunY,0.);
+  let mS=1./(sy+.035*exp(-5.*sy));
+  let tHigh=exp(-(sp.betaR*(.18*mS)+sp.betaO*(14.*inverseSqrt(sy*sy+.008))));
+  let tSun=sunTransmittance(sunY,sp);
+  var tSunC=tSun;
+  if sunY<.005 { tSunC=sunTransmittance(.005,sp); }
+  return SunSkyCache(tSun, tSunC, tHigh, smoothstep(-.16,.04,sunY));
+}
+fn fastSkyCached(dir:vec3f,sun:vec3f,power:f32,sp:SkyParams,sc:SunSkyCache)->vec3f {
   let muV=max(dir.y,.003);
   let cosT=dot(dir,sun);
-  let day=smoothstep(-.16,.04,sun.y);
   let mV=1./(muV+.035*exp(-5.*muV));
-  let mS=1./(max(sun.y,0.)+.035*exp(-5.*max(sun.y,0.)));
-  let tHigh=exp(-(sp.betaR*(.18*mS)+sp.betaO*(14.*inverseSqrt(max(sun.y,0.)*max(sun.y,0.)+.008))));
-  let rayleigh=sp.betaR*(8.*mV)*phaseRayleigh(cosT)*tHigh*exp(-sp.betaR*(2.5*mV));
-  let tSun=sunTransmittance(max(sun.y,.005),sp);
+  let rayleigh=sp.betaR*(8.*mV)*phaseRayleigh(cosT)*sc.tHigh*exp(-sp.betaR*(2.5*mV));
   let horizon=vec3f(1.)-exp(-sp.betaR*(7.*mV)-vec3f(.01*sp.turbidity*mV));
-  let mie=vec3f(phaseHG(cosT,sp.mieG)*.0048*sp.turbidity*mV)*tSun;
-  let ms=(sp.betaR*18.+vec3f(.08))*tHigh*(.12+.22*pow(1.-muV,3.));
-  let col=(rayleigh+horizon*tSun*.34+mie+ms)*(sp.solarE*.48*power*day);
+  let mie=vec3f(phaseHG(cosT,sp.mieG)*.0048*sp.turbidity*mV)*sc.tSunClamped;
+  let ms=(sp.betaR*18.+vec3f(.08))*sc.tHigh*(.12+.22*pow(1.-muV,3.));
+  let col=(rayleigh+horizon*sc.tSunClamped*.34+mie+ms)*(sp.solarE*.48*power*sc.day);
   let lum=dot(col,vec3f(.2126,.7152,.0722));
   return mix(col,vec3f(lum)*vec3f(.82,.88,.98),sp.cloudDark*.55);
+}
+fn fastSky(dir:vec3f,sun:vec3f,power:f32,sp:SkyParams)->vec3f {
+  return fastSkyCached(dir,sun,power,sp,makeSunSky(sun.y,sp));
 }
 fn physicalSky(dir:vec3f,sun:vec3f,power:f32,sp:SkyParams)->vec3f {
   let muV=max(dir.y,.002);
@@ -516,9 +540,10 @@ fn skyClouds(dir:vec3f,sun:vec3f,sunCol:vec3f,skyAmb:vec3f,sp:SkyParams,t:f32)->
   if dir.y<.015 || sp.cloudCover<.02 { return vec4f(0.); }
   let dist=sqrt(RE*RE*dir.y*dir.y+2.*RE*3.2)-RE*dir.y;
   let p=dir.xz*(dist*.036)+vec2f(t*.020,t*.008);
-  let base=fbmCloud(p);
-  let detail=fbmCloud(p*2.6-vec2f(t*.025,0.));
   let cover=1.-sp.cloudCover;
+  let base=fbmCloud(p);
+  if base<cover-.16 { return vec4f(0.); }
+  let detail=fbmCloud(p*2.6-vec2f(t*.025,0.));
   let density=smoothstep(cover,cover+.42,base*.78+detail*.22);
   if density<.001 { return vec4f(0.); }
   let dSun=smoothstep(cover,cover+.42,fbmCloud(p+sun.xz*.28));
@@ -544,13 +569,13 @@ fn auroraField(pIn:vec2f,t:f32)->f32 {
   }
   return clamp(1./pow(max(rz*24.,.35),1.35),0.,1.);
 }
-fn auroraSky(dir:vec3f,t:f32,amount:f32)->vec3f {
+fn auroraSkySteps(dir:vec3f,t:f32,amount:f32,steps:i32)->vec3f {
   if dir.y<.01 || amount<.01 { return vec3f(0.); }
   var accum=vec3f(0.);
   let hf=smoothstep(.01,.20,dir.y)*smoothstep(.98,.25,dir.y);
-  let steps=select(8,5,ext.atmB.w>.5);
+  let invS=1./f32(max(steps-1,1));
   for(var i=0;i<steps;i++){
-    let u=f32(i)/f32(steps-1);
+    let u=f32(i)*invS;
     let alt=.95+u*1.35;
     let p=dir.xz/(dir.y+.18)*alt;
     let fold=auroraField(p*.55+vec2f(t*.018,0.),t);
@@ -561,7 +586,10 @@ fn auroraSky(dir:vec3f,t:f32,amount:f32)->vec3f {
     let upperRed=vec3f(.72,.12,.52)*smoothstep(.45,.95,u);
     accum+=(baseEdge+mainGlow+upperRed)*band;
   }
-  return accum*(.34*amount*hf);
+  return accum*(.34*amount*hf*(8./f32(max(steps,1))));
+}
+fn auroraSky(dir:vec3f,t:f32,amount:f32)->vec3f {
+  return auroraSkySteps(dir,t,amount,select(7,5,ext.atmB.w>.5));
 }
 
 // Anti-Aliased 3D Blackbody Starfield & Galactic Nebula Cosmos
@@ -598,53 +626,76 @@ fn cosmosSky(dir:vec3f,skyLuma:f32,t:f32,cosmosAmt:f32)->vec3f {
   var col=starLayer(dir,95.,.90,t)*1.25+starLayer(dir,210.,.85,t)*.48;
   let gal=normalize(vec3f(dir.x*.82-dir.y*.57, dir.x*.48+dir.y*.69-dir.z*.54, dir.x*.31+dir.y*.44+dir.z*.84));
   let band=exp(-12.*gal.y*gal.y);
-  let warp=cosmosFbm(gal*3.2);
-  let clouds=cosmosFbm(gal*5.4+vec3f(warp*1.7));
-  let rift=1.-.70*smoothstep(.42,.74,cosmosFbm(gal*7.0+vec3f(4.1)))*exp(-36.*gal.y*gal.y);
-  let mw=mix(vec3f(.14,.22,.48),vec3f(.82,.72,.64),smoothstep(.38,.78,clouds))*(band*clouds*rift*.26);
-  let hA=pow(max(0.,cosmosFbm(gal*5.8+vec3f(9.2,warp,2.1))-.57)*2.4,2.);
-  let o3=pow(max(0.,cosmosFbm(gal*4.8+vec3f(2.4,7.7,warp))-.59)*2.5,2.);
-  let neb=(vec3f(.85,.20,.38)*hA+vec3f(.14,.68,.82)*o3)*(band*.42);
-  return (col+(mw+neb)/(1.+7.*skyLuma))*vis;
+  if band>.025 {
+    let warp=cosmosFbm(gal*3.2);
+    let clouds=cosmosFbm(gal*5.4+vec3f(warp*1.7));
+    let rift=1.-.70*smoothstep(.42,.74,cosmosFbm(gal*7.0+vec3f(4.1)))*exp(-36.*gal.y*gal.y);
+    let mw=mix(vec3f(.14,.22,.48),vec3f(.82,.72,.64),smoothstep(.38,.78,clouds))*(band*clouds*rift*.26);
+    let hA=pow(max(0.,cosmosFbm(gal*5.8+vec3f(9.2,warp,2.1))-.57)*2.4,2.);
+    let o3=pow(max(0.,cosmosFbm(gal*4.8+vec3f(2.4,7.7,warp))-.59)*2.5,2.);
+    let neb=(vec3f(.85,.20,.38)*hA+vec3f(.14,.68,.82)*o3)*(band*.42);
+    col+=(mw+neb)/(1.+7.*skyLuma);
+  }
+  return col*vis;
 }
 
+// Fast loop-free ambient/IBL sky (zero aurora or Nishita march loops)
+fn moodSkyBlend(baseSky:vec3f,dir:vec3f,sun:vec3f,topLin:vec3f,mood:i32)->vec3f {
+  if mood==0 {
+    let sunsetBand=vec3f(1.25,.38,.14)*exp(-4.2*max(dir.y,0.))*(.5+.7*pow(max(dot(dir,sun),0.),3.));
+    let duskZenith=mix(vec3f(.05,.07,.20), topLin*.9+.04, .55);
+    return mix(baseSky*.85, mix(sunsetBand, duskZenith, smoothstep(-.02,.48,dir.y)), .42);
+  } else if mood==1 {
+    let dawnBand=vec3f(1.35,.58,.24)*exp(-3.8*max(dir.y,0.))*(.45+.75*pow(max(dot(dir,sun),0.),3.));
+    return mix(baseSky*.82, mix(dawnBand, vec3f(.07,.14,.34), smoothstep(0.,.52,dir.y)), .40);
+  } else if mood==3 {
+    let alienHor=vec3f(.95,.36,.28)*exp(-3.6*max(dir.y,0.));
+    let alienZen=mix(vec3f(.08,.02,.18), topLin*.8, .65);
+    return mix(baseSky*.65, mix(alienHor, alienZen, smoothstep(0.,.5,dir.y)), .58);
+  } else if mood==4 {
+    return baseSky*.5+mix(vec3f(.015,.035,.075), vec3f(.006,.012,.038), smoothstep(0.,.6,max(dir.y,0.)));
+  } else if mood==5 {
+    return mix(vec3f(.006,.018,.045), topLin*.25+vec3f(.006,.016,.040), smoothstep(0.,.7,max(dir.y,0.)));
+  } else if mood==6 {
+    return mix(vec3f(.86,.80,.72), mix(vec3f(.48,.58,.76), topLin, .35), smoothstep(0.,.65,max(dir.y,0.)));
+  }
+  return baseSky;
+}
+fn ambientSkyCached(dir:vec3f,sun:vec3f,power:f32,sp:SkyParams,sc:SunSkyCache,top:vec3f,topLin:vec3f)->vec3f {
+  let glow=top*(.08+1.45*pow(max(-dir.z,0.),52.));
+  if frame.skyHaze>=.995 { return glow; }
+  var sky=moodSkyBlend(fastSkyCached(dir,sun,power,sp,sc),dir,sun,topLin,sp.mood);
+  if sp.auroraAmt>.05 {
+    sky+=vec3f(.06,.34,.28)*(sp.auroraAmt*smoothstep(-.05,.45,dir.y)*.28);
+  }
+  return mix(sky,glow,frame.skyHaze);
+}
+fn ambientSky(dir:vec3f,sun:vec3f,power:f32,sp:SkyParams,top:vec3f)->vec3f {
+  if frame.skyHaze>=.995 { return top*(.08+1.45*pow(max(-dir.z,0.),52.)); }
+  let topLin=pow(max(top,vec3f(0.)),vec3f(2.0));
+  return ambientSkyCached(dir,sun,power,sp,makeSunSky(sun.y,sp),top,topLin);
+}
 fn atmosphere(dir:vec3f,sun:vec3f,power:f32,isPrimary:bool)->vec3f {
   let top=skyTint(dir);
   let glow=top*(.08+1.45*pow(max(-dir.z,0.),52.));
   if frame.skyHaze>=.995 { return glow; }
   let sp=getSkyParams(sun.y,top,cells[0].x);
-  var sky=select(fastSky(dir,sun,power,sp), physicalSky(dir,sun,power,sp), isPrimary);
+  if !isPrimary {
+    var sky=ambientSky(dir,sun,power,sp,top);
+    if sp.auroraAmt>.05 && dir.y>.01 {
+      sky+=auroraSkySteps(dir,frame.time,sp.auroraAmt,3)*.55;
+    }
+    return sky;
+  }
   let topLin=pow(max(top,vec3f(0.)),vec3f(2.0));
-  if sp.mood==0 {
-    // Rich warm golden-hour sunset gradient blended with physical Nishita sky
-    let sunsetBand=vec3f(1.25,.38,.14)*exp(-4.2*max(dir.y,0.))*(.5+.7*pow(max(dot(dir,sun),0.),3.));
-    let duskZenith=mix(vec3f(.05,.07,.20), topLin*.9+.04, .55);
-    sky=mix(sky*.85, mix(sunsetBand, duskZenith, smoothstep(-.02,.48,dir.y)), .42);
-  } else if sp.mood==1 {
-    let dawnBand=vec3f(1.35,.58,.24)*exp(-3.8*max(dir.y,0.))*(.45+.75*pow(max(dot(dir,sun),0.),3.));
-    sky=mix(sky*.82, mix(dawnBand, vec3f(.07,.14,.34), smoothstep(0.,.52,dir.y)), .40);
-  } else if sp.mood==3 {
-    let alienHor=vec3f(.95,.36,.28)*exp(-3.6*max(dir.y,0.));
-    let alienZen=mix(vec3f(.08,.02,.18), topLin*.8, .65);
-    sky=mix(sky*.65, mix(alienHor, alienZen, smoothstep(0.,.5,dir.y)), .58);
-  } else if sp.mood==4 {
-    sky=sky*.5+mix(vec3f(.015,.035,.075), vec3f(.006,.012,.038), smoothstep(0.,.6,max(dir.y,0.)));
-  } else if sp.mood==5 {
-    sky=mix(vec3f(.006,.018,.045), topLin*.25+vec3f(.006,.016,.040), smoothstep(0.,.7,max(dir.y,0.)));
-  } else if sp.mood==6 {
-    sky=mix(vec3f(.86,.80,.72), mix(vec3f(.48,.58,.76), topLin, .35), smoothstep(0.,.65,max(dir.y,0.)));
-  }
+  var sky=moodSkyBlend(physicalSky(dir,sun,power,sp),dir,sun,topLin,sp.mood);
   let skyLum=dot(sky,vec3f(.2126,.7152,.0722));
-  if isPrimary {
-    sky+=cosmosSky(dir,skyLum,frame.time,sp.cosmosAmt);
-    sky+=auroraSky(dir,frame.time,sp.auroraAmt);
-    let sunCol=sunTransmittance(sun.y,sp)*(power*2.2);
-    let skyAmb=fastSky(vec3f(0.,.5,.866),sun,power,sp)+vec3f(.015,.025,.04);
-    let cl=skyClouds(dir,sun,sunCol,skyAmb,sp,frame.time);
-    sky=sky*(1.-cl.a)+cl.rgb;
-  } else if sp.auroraAmt>.05 {
-    sky+=auroraSky(dir,frame.time,sp.auroraAmt)*.65;
-  }
+  sky+=cosmosSky(dir,skyLum,frame.time,sp.cosmosAmt);
+  sky+=auroraSky(dir,frame.time,sp.auroraAmt);
+  let sunCol=sunTransmittance(sun.y,sp)*(power*2.2);
+  let skyAmb=fastSky(vec3f(0.,.5,.866),sun,power,sp)+vec3f(.015,.025,.04);
+  let cl=skyClouds(dir,sun,sunCol,skyAmb,sp,frame.time);
+  sky=sky*(1.-cl.a)+cl.rgb;
   return mix(sky,glow,frame.skyHaze);
 }
 
@@ -673,26 +724,31 @@ fn tracePrimary(origin:vec3f,dir:vec3f,limit:f32,pixelRadius:f32)->TraceHit {
   var candDepth=-1.;
   var candRatio=1.;
   let curved=ext.atmB.x>.001;
-  let maxSteps=select(64,52,ext.atmB.w>.5);
-  let omegaMax=select(1.55,1.0,curved);
+  let maxSteps=select(60,46,ext.atmB.w>.5);
+  let omegaMax=select(1.58,1.25,curved);
+  let groundCeil=landBoundY()+.15;
+  let upwardStraight=!curved && dir.y>=0.;
   for(var i=0;i<maxSteps;i++){
-    let signedD=field(rayPos(origin,dir,t));
+    let pos=rayPos(origin,dir,t);
+    var signedD: f32;
+    if upwardStraight && pos.y>groundCeil { signedD=shape(pos); }
+    else { signedD=field(pos); }
     if omega>1. && (signedD<0. || (signedD+prevR)<stepLen) {
       t-=(stepLen-prevR);
       stepLen=0.; omega=1.; cooldown=2;
       continue;
     }
     let coneR=max(.0004,t*pixelRadius);
-    let hitEps=.28*coneR;
+    let hitEps=.35*coneR;
     if signedD<=hitEps {
-      if signedD<=0. && stepLen>0. { hit.depth=refineHit(origin,dir,t-stepLen,t); }
+      if signedD<=0. && stepLen>0. && t<24. { hit.depth=refineHit(origin,dir,t-stepLen,t); }
       else { hit.depth=min(limit,t+max(0.,signedD)); }
       return hit;
     }
     let ratio=signedD/(2.*coneR);
     if inCone && ratio>candRatio {
       let alpha=clamp(1.-candRatio,0.,1.);
-      if alpha>.01 {
+      if alpha>.08 {
         if hit.edge0Alpha<=0. { hit.edge0Depth=candDepth; hit.edge0Alpha=alpha; }
         else if alpha>hit.edge1Alpha { hit.edge1Depth=candDepth; hit.edge1Alpha=alpha; }
       }
@@ -706,7 +762,7 @@ fn tracePrimary(origin:vec3f,dir:vec3f,limit:f32,pixelRadius:f32)->TraceHit {
       let c=(prevR-signedD)/stepLen;
       if c>1.05 { omega=1./min(c,2.2); }
       else { omega=clamp(1.85/(1.+max(c,0.)),1.,omegaMax); }
-    } else { omega=select(1.22,1.,curved); }
+    } else { omega=select(1.25,1.1,curved); }
     if ratio<1.5 { omega=min(omega,1.22); }
     prevR=signedD;
     stepLen=signedD*omega;
@@ -715,7 +771,7 @@ fn tracePrimary(origin:vec3f,dir:vec3f,limit:f32,pixelRadius:f32)->TraceHit {
   }
   if inCone {
     let alpha=clamp(1.-candRatio,0.,1.);
-    if alpha>.01 {
+    if alpha>.08 {
       if hit.edge0Alpha<=0. { hit.edge0Depth=candDepth; hit.edge0Alpha=alpha; }
       else if alpha>hit.edge1Alpha { hit.edge1Depth=candDepth; hit.edge1Alpha=alpha; }
     }
@@ -725,8 +781,13 @@ fn tracePrimary(origin:vec3f,dir:vec3f,limit:f32,pixelRadius:f32)->TraceHit {
 fn traceReflection(origin:vec3f,dir:vec3f,limit:f32,baseCone:f32,pixelRadius:f32)->f32 {
   var t=.02; var prevR=0.; var stepLen=0.; var omega=1.; var cooldown=0;
   let steps=select(34,26,ext.atmB.w>.5);
+  let groundCeil=landBoundY()+.15;
+  let upward=dir.y>=0.;
   for(var i=0;i<steps;i++){
-    let signedD=field(origin+dir*t);
+    let pos=origin+dir*t;
+    var signedD: f32;
+    if upward && pos.y>groundCeil { signedD=shape(pos); }
+    else { signedD=field(pos); }
     if omega>1. && (signedD<0. || (signedD+prevR)<stepLen) {
       t-=(stepLen-prevR); stepLen=0.; omega=1.; cooldown=2; continue;
     }
@@ -814,15 +875,23 @@ fn refractDispersion(p:vec3f,dir:vec3f,n:vec3f,albedo:vec3f,sun:vec3f,power:f32)
   let enterP=p-n*.025;
   let exitDist=traceInterior(enterP,tG);
   let pOut=enterP+tG*exitDist;
-  let nOut=-normalAndScale(pOut,exitDist,tG,.003).xyz;
+  let nOut=-normalAndScale(pOut,exitDist,tG,.003,false).xyz;
   var eR=refract(tR,nOut,ior-disp); if dot(eR,eR)<.001 { eR=reflect(tR,nOut); }
   var eG=refract(tG,nOut,ior);      if dot(eG,eG)<.001 { eG=reflect(tG,nOut); }
   var eB=refract(tB,nOut,ior+disp); if dot(eB,eB)<.001 { eB=reflect(tB,nOut); }
-  let refr=vec3f(
-    atmosphere(normalize(eR),sun,power,false).r,
-    atmosphere(normalize(eG),sun,power,false).g,
-    atmosphere(normalize(eB),sun,power,false).b
+  let dR=normalize(eR); let dG=normalize(eG); let dB=normalize(eB);
+  let top=skyTint(dG);
+  let topLin=pow(max(top,vec3f(0.)),vec3f(2.0));
+  let sp=getSkyParams(sun.y,top,cells[0].x);
+  let sc=makeSunSky(sun.y,sp);
+  var refr=vec3f(
+    ambientSkyCached(dR,sun,power,sp,sc,top,topLin).r,
+    ambientSkyCached(dG,sun,power,sp,sc,top,topLin).g,
+    ambientSkyCached(dB,sun,power,sp,sc,top,topLin).b
   );
+  if frame.skyHaze<.995 && sp.auroraAmt>.05 && dG.y>.01 {
+    refr+=auroraSkySteps(dG,frame.time,sp.auroraAmt,3)*.55;
+  }
   let sigma=-log(max(albedo,vec3f(.04)))*1.1;
   return refr*exp(-sigma*min(exitDist,8.));
 }
@@ -848,8 +917,13 @@ fn softShadow(p:vec3f,n:vec3f,sun:vec3f,bias:f32)->f32 {
   var res=1.; var t=max(.025,bias*2.); var ph=1e10; var prevStep=1e10;
   let ro=p+n*bias;
   let steps=select(16,12,ext.atmB.w>.5);
+  let groundCeil=landBoundY();
+  let upward=sun.y>=0.;
   for(var i=0;i<steps;i++){
-    let d=field(ro+sun*t);
+    let q=ro+sun*t;
+    var d: f32;
+    if upward && q.y>groundCeil { d=shape(q); }
+    else { d=field(q); }
     if d<.0008 { return 0.; }
     var y=0.;
     if i>0 && abs(d-ph)<prevStep { y=(d*d-ph*ph+prevStep*prevStep)/(2.*prevStep); }
@@ -872,19 +946,22 @@ fn calcSSS(p:vec3f,n:vec3f,dir:vec3f,sun:vec3f,invL:f32,tint:vec3f)->vec3f {
   return trans*(.25+1.35*backLobe)*wrapBack;
 }
 
-// Fast 3-octave wave-interference chromatic caustics
-fn causticWeb(pos:vec2f,t:f32)->f32 {
-  var p=pos; var acc=0.; var amp=1.;
+// Fast single-pass 3-octave wave-interference chromatic caustics (Taylor RGB phase dispersion)
+fn causticRGB(pos:vec2f,t:f32,disp:vec2f)->vec3f {
+  var p=pos; var acc=vec3f(0.); var amp=1.;
+  let dPhase=vec3f(disp.x+disp.y, 0., -(disp.x+disp.y))*1.6;
   for(var i=0;i<3;i++){
     p=M2*p*1.28;
-    let w=sin(p+vec2f(t*.85,-t*.65)+.55*cos(p.yx*1.15-t*.5));
-    acc+=amp*(1.-smoothstep(0.,.58,abs(w.x+w.y)*.5));
+    let s=p+vec2f(t*.85,-t*.65)+.55*cos(p.yx*1.15-t*.5);
+    let w=sin(s);
+    let c=cos(s);
+    let sum0=w.x+w.y;
+    let dsum=(c.x+c.y)*dPhase;
+    acc+=amp*(vec3f(1.)-smoothstep(vec3f(0.),vec3f(.58),abs(vec3f(sum0)+dsum)*.5));
     amp*=.52;
   }
-  return pow(clamp(acc*.62,0.,1.),3.);
-}
-fn causticRGB(pos:vec2f,t:f32,disp:vec2f)->vec3f {
-  return vec3f(causticWeb(pos+disp,t), causticWeb(pos,t), causticWeb(pos-disp,t));
+  let v=clamp(acc*.62,vec3f(0.),vec3f(1.));
+  return v*v*v;
 }
 fn ceilingCaustics(p:vec3f,n:vec3f,sun:vec3f,power:f32)->vec3f {
   let amt=ext.atmA.w;
@@ -897,7 +974,7 @@ fn ceilingCaustics(p:vec3f,n:vec3f,sun:vec3f,power:f32)->vec3f {
   return tint*c*atten*.38;
 }
 
-// Analytic exponential height fog + Dual-lobe HG + 6-step IGN-jittered Volumetric God Rays
+// Analytic exponential height fog + Dual-lobe HG + IGN-jittered Volumetric God Rays
 fn expFogOpticalDepth(oy:f32,dy:f32,dist:f32,rho0:f32,falloff:f32)->f32 {
   let x=falloff*dist*dy;
   let f=select((1.-exp(-x))/x, 1.-.5*x+(x*x)/6., abs(x)<1e-3);
@@ -907,20 +984,23 @@ fn ignScene(pixel:vec2f)->f32 {
   return fract(52.9829189*fract(dot(pixel,vec2f(.06711056,.00583715))));
 }
 fn volShadow(q:vec3f,sun:vec3f)->f32 {
-  let d1=field(q+sun*.75);
-  if d1<=0. { return 0.; }
-  let d2=field(q+sun*max(2.2,d1+1.2));
-  return smoothstep(0.,.45,min(d1,d2));
+  if frame.ground==0. && dot(q,q)>144. { return 1.; }
+  let d1=field(q+sun*1.05);
+  return smoothstep(0.,.45,d1);
 }
 fn godRays(eye:vec3f,dir:vec3f,depth:f32,sun:vec3f,power:f32,pixel:vec2f)->vec3f {
   let strength=ext.atmA.z;
   if strength<.01 || power<=.01 { return vec3f(0.); }
-  let tMax=min(depth,22.);
   let mu=dot(dir,sun);
+  if mu<-.35 && frame.skyHaze<.25 { return vec3f(0.); }
+  if frame.ground==0. && eye.y>10. && dir.y>.35 { return vec3f(0.); }
+  let tMax=min(depth,22.);
   let phase=.05+1.15*phaseDualHG(mu,.80,-.18,.84);
   let jitter=ignScene(pixel);
-  let steps=select(6,4,ext.atmB.w>.5);
+  let steps=select(4,3,ext.atmB.w>.5);
   let N=f32(steps);
+  let simMode=i32(round(ext.matB.z));
+  let hasMist=simMode==1 || simMode==2;
   var scat=0.; var trans=1.;
   let baseSigma=mix(.016,.032,frame.skyHaze)*strength;
   for(var i=0;i<steps;i++){
@@ -928,7 +1008,8 @@ fn godRays(eye:vec3f,dir:vec3f,depth:f32,sun:vec3f,power:f32,pixel:vec2f)->vec3f
     let s0=u0*u0*tMax; let s1=u1*u1*tMax;
     let ds=s1-s0;
     let q=eye+dir*mix(s0,s1,jitter);
-    let mistBoost=1.+.8*sampleField2D(q.xz).w;
+    var mistBoost=1.;
+    if hasMist { mistBoost=1.+.8*sampleField2D(q.xz).w; }
     let density=baseSigma*exp(-.34*max(q.y,0.))*mistBoost;
     let vis=volShadow(q,sun);
     let inScat=density*vis*beerPowder(.32*density*max(4.-q.y,.5),mu)*phase;
@@ -970,13 +1051,28 @@ fn polished(p:vec3f,n:vec3f,dir:vec3f,sun:vec3f,power:f32,depth:f32,pixelRadius:
 
 // ---- Unified Surface Shading (GGX + Iridescence + Dispersion + Geological Strata + Living Biolum) ----
 fn shade(p:vec3f,dir:vec3f,sun:vec3f,power:f32,depth:f32,pixelRadius:f32,isPrimary:bool)->vec3f {
-  let ns=normalAndScale(p,depth,dir,pixelRadius);
+  let ns=normalAndScale(p,depth,dir,pixelRadius,isPrimary);
   var n=ns.xyz;
   let invL=1./ns.w;
-  let sky=atmosphere(dir,sun,power,false);
+  let topTint=skyTint(dir);
   let artifact=frame.ground==0. || p.y>landBoundY() || shape(p)<land(p);
-  let ao=select(.82, calcAO(p,n,invL), isPrimary);
+  var ao=.82;
+  if isPrimary { ao=calcAO(p,n,invL); }
   let metalAmt=select(0.,frame.metalness,artifact);
+
+  // Pure haze-metal fast path (Obsidian vault): skips ecosystem, getSkyParams, and SunSkyCache completely!
+  if metalAmt>=.995 && ext.matB.x<.01 && frame.skyHaze>=.995 {
+    var pol=polished(p,n,dir,sun,power,depth,pixelRadius,ao);
+    if isPrimary { pol+=ceilingCaustics(p,n,sun,power)*.8; }
+    let glow=topTint*(.08+1.45*pow(max(-dir.z,0.),52.));
+    return mix(pol,glow,smoothstep(8.,34.,depth)*.76);
+  }
+
+  let state=ecosystem(p);
+  let sp=getSkyParams(sun.y,topTint,state.x);
+  let topLin=pow(max(topTint,vec3f(0.)),vec3f(2.0));
+  let sc=makeSunSky(sun.y,sp);
+  let sky=ambientSkyCached(dir,sun,power,sp,sc,topTint,topLin);
 
   var gloss=vec3f(0.);
   if metalAmt>0. {
@@ -986,8 +1082,6 @@ fn shade(p:vec3f,dir:vec3f,sun:vec3f,power:f32,depth:f32,pixelRadius:f32,isPrima
     if metalAmt>=.995 && ext.matB.x<.01 { return gloss; }
   }
 
-  let state=ecosystem(p);
-  let f2=sampleField2D(p.xz);
   let pigment=evalMaterial(p);
 
   // Convert Wisp sRGB pigment to linear for rich, cinematic AgX contrast
@@ -997,7 +1091,8 @@ fn shade(p:vec3f,dir:vec3f,sun:vec3f,power:f32,depth:f32,pixelRadius:f32,isPrima
   let simMode=i32(round(ext.matB.z));
 
   if !artifact {
-    let strataY=p.y*4.8 + 1.4*gyroidFbm(p*vec3f(.32,.14,.32));
+    var strataY=p.y*4.8;
+    if isPrimary { strataY+=1.4*gyroidFbm(p*vec3f(.32,.14,.32)); }
     let band=.5+.5*sin(strataY+.55*sin(strataY*2.5));
     // Deep volcanic basalt & iron-oxide strata in linear space
     let rockA=vec3f(.045,.024,.048);
@@ -1010,10 +1105,12 @@ fn shade(p:vec3f,dir:vec3f,sun:vec3f,power:f32,depth:f32,pixelRadius:f32,isPrima
     let mossMask=clamp(state.z*smoothstep(.35,.85,n.y)*1.2,0.,1.);
     earth=mix(earth,vec3f(.025,.14,.065),mossMask);
     if simMode==1 || simMode==2 {
+      let f2=sampleField2D(p.xz);
       let coralTint=mix(vec3f(.015,.08,.14), vec3f(.04,.55,.52), f2.y);
       earth=mix(earth, coralTint, clamp(f2.z*1.1,0.,1.));
       emissive+=mix(vec3f(.06,.98,.88),vec3f(.62,.28,1.),f2.y)*(f2.w*ext.atmB.z*2.8);
     } else if simMode==3 {
+      let f2=sampleField2D(p.xz);
       earth=mix(earth, vec3f(.18,.11,.06), f2.z*.55);
       rough=mix(.82, .18, smoothstep(.05,.35,f2.y));
     } else {
@@ -1030,14 +1127,17 @@ fn shade(p:vec3f,dir:vec3f,sun:vec3f,power:f32,depth:f32,pixelRadius:f32,isPrima
 
   let NoV=max(dot(n,-dir),1e-4);
   let NoL=max(dot(n,sun),0.);
-  var shadow=0.;
+  var shadow=1.;
   if NoL>0. {
-    let sBias=clamp(depth*pixelRadius*2., .005, .04);
-    shadow=softShadow(p,n,sun,sBias);
+    if isPrimary {
+      let sBias=clamp(depth*pixelRadius*2., .005, .04);
+      shadow=softShadow(p,n,sun,sBias);
+    }
+  } else {
+    shadow=0.;
   }
-  let sp=getSkyParams(sun.y,skyTint(dir),state.x);
   let sunCol=select(
-    sunTransmittance(sun.y,sp)*(power*2.4)+vec3f(.06,.09,.18)*smoothstep(.05,-.15,sun.y),
+    sc.tSun*(power*2.4)+vec3f(.06,.09,.18)*smoothstep(.05,-.15,sun.y),
     vec3f(1.15,.98,.80)*power,
     sp.mood==6
   );
@@ -1063,17 +1163,27 @@ fn shade(p:vec3f,dir:vec3f,sun:vec3f,power:f32,depth:f32,pixelRadius:f32,isPrima
     direct=direct*(1.-Fc)+sunCol*coatSpec*NoL*shadow;
   }
 
-  // Deep sculptural 3-point hemisphere ambient + Jimenez multi-bounce AO + Split-Sum IBL
-  let skyTop=atmosphere(vec3f(0.,.92,.38),sun,power,false);
-  let skyHor=atmosphere(normalize(vec3f(n.x,.12,n.z)),sun,power,false);
+  // Deep sculptural 3-point hemisphere ambient + Jimenez multi-bounce AO + Split-Sum IBL (cached sun sky)
+  var skyTop=sky*.85;
+  var skyHor=sky;
+  if isPrimary {
+    skyTop=ambientSkyCached(vec3f(0.,.92,.38),sun,power,sp,sc,topTint,topLin);
+    skyHor=ambientSkyCached(normalize(vec3f(n.x,.12,n.z)),sun,power,sp,sc,topTint,topLin);
+  }
   let nightFloor=vec3f(.012,.018,.038)+vec3f(.025,.10,.08)*sp.auroraAmt;
   let groundBounce=albedo*(sunCol*.08+skyTop*.12+nightFloor);
   let hemi=mix(groundBounce, mix(skyHor,skyTop,smoothstep(0.,.8,max(n.y,0.)))*.24+nightFloor, smoothstep(-.35,.75,n.y));
   let aoCol=multiBounceAO(ao,albedo);
   let reflDir=reflect(dir,n);
-  let envSpecCol=atmosphere(reflDir,sun,power,false);
+  var envSpecCol=ambientSkyCached(reflDir,sun,power,sp,sc,topTint,topLin);
+  if isPrimary && rough<.35 && sp.auroraAmt>.05 && reflDir.y>.01 {
+    envSpecCol+=auroraSkySteps(reflDir,frame.time,sp.auroraAmt,3)*.5;
+  }
   let so=specOcclusion(NoV,ao,rough);
-  let F_ibl=select(F_Schlick(NoV,f0), mix(F_Schlick(NoV,f0), F_Iridescence(NoV, mix(1.42,1.95,metalAmt), max(.06,ext.matA.z), f0), ext.matA.y), artifact && ext.matA.y>.001);
+  var F_ibl=F_Schlick(NoV,f0);
+  if artifact && ext.matA.y>.001 {
+    F_ibl=mix(F_ibl, F_Iridescence(NoV, mix(1.42,1.95,metalAmt), max(.06,ext.matA.z), f0), ext.matA.y);
+  }
   let specIBL=envSpecCol*envBRDFApprox(F_ibl,rough,NoV)*so*mix(.55,1.,metalAmt);
   var lit=direct + albedo*(1.-metalAmt)*hemi*aoCol + specIBL + emissive;
 
@@ -1106,13 +1216,14 @@ fn waterNormal(p:vec3f,t:f32)->vec3f {
   );
   if simMode==0 {
     let fade=domainFade2D(p.xz);
-    let e=.25;
-    let hL=sampleField2D(p.xz-vec2f(e,0.)).x;
-    let hR=sampleField2D(p.xz+vec2f(e,0.)).x;
-    let hB=sampleField2D(p.xz-vec2f(0.,e)).x;
-    let hF=sampleField2D(p.xz+vec2f(0.,e)).x;
-    let simGrad=vec2f(hR-hL,hF-hB)*2.4*fade;
-    slope+=simGrad;
+    if fade>.001 {
+      let e=.25;
+      let hL=sampleField2D(p.xz-vec2f(e,0.)).x;
+      let hR=sampleField2D(p.xz+vec2f(e,0.)).x;
+      let hB=sampleField2D(p.xz-vec2f(0.,e)).x;
+      let hF=sampleField2D(p.xz+vec2f(0.,e)).x;
+      slope+=vec2f(hR-hL,hF-hB)*(2.4*fade);
+    }
   }
   if frame.impactRings>0. {
     let drop=pendant(p.xz,t);
@@ -1126,33 +1237,49 @@ fn waterNormal(p:vec3f,t:f32)->vec3f {
 }
 
 fn shadeWater(p:vec3f,n:vec3f,dir:vec3f,sun:vec3f,power:f32,depth:f32,pixelRadius:f32,reflection:vec3f)->vec3f {
-  let NoV=clamp(dot(-dir,n),0.,1.);
-  let fresnel=.0204+.9796*pow5(1.-NoV);
-  let rDir=refract(dir,n,.75);
-  let bedDepth=select(1.4, max(.04,-land(p)*2.2), frame.ground>0.);
-  let waterPath=bedDepth/max(-rDir.y,.16);
-  let bedPos=p+rDir*waterPath;
-  let waterTrans=exp(-vec3f(.44,.14,.065)*waterPath);
-  let sunRefr=refract(-sun,vec3f(0.,1.,0.),.75);
-  let cUV=(bedPos.xz-bedDepth*sunRefr.xz/min(sunRefr.y,-.2))*1.62;
-  let caust=causticRGB(cUV,frame.time,sunRefr.xz*.035)*exp(-.18*bedDepth)*ext.atmA.w;
-  var bedAlbedo=select(vec3f(.025,.035,.065), vec3f(.22,.17,.14), frame.ground>0.);
-  var bedLit=bedAlbedo*(.32+.68*max(sun.y,0.)*power)+vec3f(.82,.95,1.)*caust*power*(.35+.65*frame.tide);
-  // Underwater bioluminescence when living 2D reef is active
-  let simMode=i32(round(ext.matB.z));
-  if ext.atmB.z>.01 && (simMode==1 || simMode==2) {
-    let f2=sampleField2D(bedPos.xz);
-    bedLit+=mix(vec3f(.06,.92,.85),vec3f(.55,.28,1.),f2.y)*(f2.w*ext.atmB.z*1.6*exp(-.35*bedDepth));
-  }
-  let deepScatter=vec3f(.014,.048,.105)*(.28+.72*power);
-  let refracted=bedLit*waterTrans+deepScatter*(vec3f(1.)-waterTrans);
-  let foam=select(0., sampleField2D(p.xz).z*.18*domainFade2D(p.xz), simMode==0);
-  var lake=mix(refracted, reflection, clamp(fresnel+.15,0.,1.))+vec3f(.75,.88,1.)*foam;
-  if frame.metalness>0. {
-    lake=mix(lake, .52*reflection+.18*polished(p,n,dir,sun,power,depth,pixelRadius,1.), frame.metalness);
+  var lake: vec3f;
+  if frame.metalness>=.995 {
+    // Pure liquid-metal mirror pool (Obsidian): skip completely discarded seabed refraction & caustics
+    lake=.52*reflection+.18*polished(p,n,dir,sun,power,depth,pixelRadius,1.);
+  } else {
+    let NoV=clamp(dot(-dir,n),0.,1.);
+    let fresnel=.0204+.9796*pow5(1.-NoV);
+    let rDir=refract(dir,n,.75);
+    var bedDepth=1.4;
+    if frame.ground>0. { bedDepth=max(.04,-land(p)*2.2); }
+    let waterPath=bedDepth/max(-rDir.y,.16);
+    let bedPos=p+rDir*waterPath;
+    let waterTrans=exp(-vec3f(.44,.14,.065)*waterPath);
+    var caust=vec3f(0.);
+    if ext.atmA.w>=.01 && bedDepth<8. {
+      let sunRefr=refract(-sun,vec3f(0.,1.,0.),.75);
+      let cUV=(bedPos.xz-bedDepth*sunRefr.xz/min(sunRefr.y,-.2))*1.62;
+      caust=causticRGB(cUV,frame.time,sunRefr.xz*.035)*exp(-.18*bedDepth)*ext.atmA.w;
+    }
+    let bedAlbedo=select(vec3f(.025,.035,.065), vec3f(.22,.17,.14), frame.ground>0.);
+    var bedLit=bedAlbedo*(.32+.68*max(sun.y,0.)*power)+vec3f(.82,.95,1.)*caust*power*(.35+.65*frame.tide);
+    // Underwater bioluminescence when living 2D reef is active
+    let simMode=i32(round(ext.matB.z));
+    if ext.atmB.z>.01 && (simMode==1 || simMode==2) {
+      let f2=sampleField2D(bedPos.xz);
+      bedLit+=mix(vec3f(.06,.92,.85),vec3f(.55,.28,1.),f2.y)*(f2.w*ext.atmB.z*1.6*exp(-.35*bedDepth));
+    }
+    let deepScatter=vec3f(.014,.048,.105)*(.28+.72*power);
+    let refracted=bedLit*waterTrans+deepScatter*(vec3f(1.)-waterTrans);
+    var foam=0.;
+    if simMode==0 { foam=sampleField2D(p.xz).z*.18*domainFade2D(p.xz); }
+    lake=mix(refracted, reflection, clamp(fresnel+.15,0.,1.))+vec3f(.75,.88,1.)*foam;
+    if frame.metalness>0. {
+      lake=mix(lake, .52*reflection+.18*polished(p,n,dir,sun,power,depth,pixelRadius,1.), frame.metalness);
+    }
   }
   let haze=mix(smoothstep(24.,54.,depth), smoothstep(10.,34.,depth), frame.skyHaze);
-  return mix(lake, atmosphere(dir,sun,power,false), haze);
+  let topTint=skyTint(dir);
+  if frame.skyHaze>=.995 {
+    return mix(lake, topTint*(.08+1.45*pow(max(-dir.z,0.),52.)), haze);
+  }
+  let sp=getSkyParams(sun.y,topTint,cells[0].x);
+  return mix(lake, ambientSky(dir,sun,power,sp,topTint), haze);
 }
 
 fn view3d(uv:vec2f, pixel:vec2f)->vec3f {
@@ -1171,8 +1298,8 @@ fn view3d(uv:vec2f, pixel:vec2f)->vec3f {
   let water=select(60., min(60.,-eye.y/min(dir.y,-.0001)), dir.y<0. && !curved);
   let hit=tracePrimary(eye,dir,water,pixelRadius);
 
-  var color=atmosphere(dir,sun,power,true);
-  var effDepth=hit.depth;
+  var color: vec3f;
+  let effDepth=hit.depth;
   if hit.depth<water {
     let p=rayPos(eye,dir,hit.depth);
     color=shade(p,dir,sun,power,hit.depth,pixelRadius,true);
@@ -1184,23 +1311,31 @@ fn view3d(uv:vec2f, pixel:vec2f)->vec3f {
     let start=p+vec3f(0.,.04,0.);
     let baseCone=hit.depth*pixelRadius*(1.+2.*frame.tide);
     let rHit=traceReflection(start,reflected,32.,baseCone,pixelRadius*1.6);
-    var reflection=atmosphere(reflected,sun,power,false);
+    var reflection: vec3f;
     if rHit<32. {
       reflection=shade(start+rHit*reflected,reflected,sun,power,rHit+hit.depth*(1.-frame.metalness),pixelRadius*2.,false);
+    } else {
+      reflection=atmosphere(reflected,sun,power,false);
     }
     color=shadeWater(p,n,dir,sun,power,hit.depth,pixelRadius,reflection);
+  } else {
+    color=atmosphere(dir,sun,power,true);
   }
 
   // Back-to-front cone-traced silhouette AA compositing (zero grazing shimmer!)
-  let minGap1=max(.05,hit.edge1Depth*pixelRadius*4.);
-  if hit.edge1Alpha>.01 && (hit.depth>=water || (hit.depth-hit.edge1Depth)>minGap1) {
-    let c1=shade(rayPos(eye,dir,hit.edge1Depth),dir,sun,power,hit.edge1Depth,pixelRadius,false);
-    color=mix(color,c1,hit.edge1Alpha);
+  if ext.atmB.w<.5 && hit.edge1Alpha>.14 {
+    let minGap1=max(.05,hit.edge1Depth*pixelRadius*4.);
+    if hit.depth>=water || (hit.depth-hit.edge1Depth)>minGap1 {
+      let c1=shade(rayPos(eye,dir,hit.edge1Depth),dir,sun,power,hit.edge1Depth,pixelRadius,false);
+      color=mix(color,c1,hit.edge1Alpha);
+    }
   }
-  let minGap0=max(.05,hit.edge0Depth*pixelRadius*4.);
-  if hit.edge0Alpha>.01 && (hit.depth>=water || (hit.depth-hit.edge0Depth)>minGap0) {
-    let c0=shade(rayPos(eye,dir,hit.edge0Depth),dir,sun,power,hit.edge0Depth,pixelRadius,false);
-    color=mix(color,c0,hit.edge0Alpha);
+  if hit.edge0Alpha>.08 {
+    let minGap0=max(.05,hit.edge0Depth*pixelRadius*4.);
+    if hit.depth>=water || (hit.depth-hit.edge0Depth)>minGap0 {
+      let c0=shade(rayPos(eye,dir,hit.edge0Depth),dir,sun,power,hit.edge0Depth,pixelRadius,false);
+      color=mix(color,c0,hit.edge0Alpha);
+    }
   }
 
   // World-space volumetric god rays (primary pass only)

@@ -13,11 +13,15 @@ const panel = $('section')
 const picker = $('#file')
 const gallery = $('#gallery')
 const toast = $('#toast')
+const modeEl = $('#mode')
+const telEl = $('#telemetry')
 
 let gpu, active, templates, busy, lastWorld
 let t = 0, last = performance.now(), paused = false, offsetX = 0, seed = 17
 let timeScale = 1, tour = false, tourTime = 0, stepPending = false
-let overrides = null, autoRunTimer = null, idleTimer = null
+let overrides = null, overridesRev = 0, worldRev = 0, lastDrawnKey = '', lastModeText = ''
+let drs = 1, drsEma = 16.6, drsLastAdjust = 0, drsLastStepUp = 0, drsClimbCooldown = 1800
+let autoRunTimer = null, idleTimer = null
 let currentWorld = getWorld(new URLSearchParams(location.search).get('world') || 'caldera')
 let paths, originals, files
 const audio = createAudio()
@@ -258,6 +262,7 @@ for (const [id, prop, div] of SLIDERS) {
     $('#vl-' + id).textContent = v + '%'
     overrides ??= {}
     overrides[prop] = div === 1 ? v : v / div
+    overridesRev++
   }
 }
 
@@ -268,7 +273,7 @@ document.querySelectorAll('[data-speed]').forEach(btn => {
   }
 })
 $('#stepBtn').onclick = () => { stepPending = true }
-$('#clearTuneBtn').onclick = () => { overrides = null; if (lastWorld) syncSlidersFromWorld(lastWorld); notify('Sliders reset to Wisp values') }
+$('#clearTuneBtn').onclick = () => { overrides = null; overridesRev++; if (lastWorld) syncSlidersFromWorld(lastWorld); notify('Sliders reset to Wisp values') }
 $('#bakeBtn').onclick = () => {
   if (!overrides) return notify('Move a slider first to bake into Wisp')
   const map = {
@@ -336,6 +341,10 @@ async function apply() {
     active = true
     lastWorld = world
     overrides = null
+    overridesRev++
+    worldRev++
+    lastDrawnKey = ''
+    drs = 1; drsEma = 16.6; drsLastAdjust = 0; drsLastStepUp = 0; drsClimbCooldown = 1800
     syncSlidersFromWorld(world)
     audio.configure(world)
     audio.pulse('apply')
@@ -403,7 +412,8 @@ async function shareWorld() {
   catch { notify('Updated URL hash for sharing') }
 }
 
-let fpsAcc = 0, fpsFrames = 0
+let lastTelemetry = performance.now(), lastRenderAt = performance.now()
+let renderedFrames = 0, renderedMsAcc = 0, lastAge = 0
 function draw(now) {
   const rawDt = now - last
   const dt = Math.min(0.1, rawDt / 1000)
@@ -412,8 +422,10 @@ function draw(now) {
   last = now
   if (active) {
     const cap = camera.enabled ? (gpu.software ? 600 : 1080) : 1400
-    const scale = Math.min(devicePixelRatio, cap / innerWidth, cap / innerHeight)
-    const w = Math.round(innerWidth * scale), h = Math.round(innerHeight * scale)
+    const effDrs = (camera.enabled && !gpu.software) ? drs : 1
+    const scale = Math.min(devicePixelRatio, cap / innerWidth, cap / innerHeight) * effDrs
+    const w = Math.max(1, Math.round(innerWidth * scale))
+    const h = Math.max(1, Math.round(innerHeight * scale))
     if (canvas.width !== w || canvas.height !== h) {
       canvas.width = w
       canvas.height = h
@@ -421,15 +433,58 @@ function draw(now) {
     try {
       const doStep = stepPending
       stepPending = false
-      const age = gpu.draw(w, h, t, offsetX, seed, paused, camera, overrides, doStep)
-      $('#mode').textContent = 'WebGPU · ' + age
-      audio.update({t, dt, paused, seed, age, camera})
-      fpsAcc += rawDt; fpsFrames++
-      if (fpsAcc >= 450) {
-        const avg = fpsAcc / fpsFrames
-        $('#telemetry').textContent = `${Math.round(1000 / Math.max(1, avg))} fps · ${w}×${h}`
-        xray.tick(avg, w, h, gpu.software, age)
-        fpsAcc = 0; fpsFrames = 0
+      const p = camera.position
+      const stateKey = paused && !doStep && !gpu.hasPendingCapture()
+        ? `${w}|${h}|${t}|${offsetX}|${seed}|${worldRev}|${overridesRev}|${camera.enabled}|${p[0]}|${p[1]}|${p[2]}|${camera.yaw}|${camera.pitch}`
+        : ''
+      const idleSkip = Boolean(stateKey && stateKey === lastDrawnKey)
+      if (!idleSkip) {
+        lastAge = gpu.draw(w, h, t, offsetX, seed, paused, camera, overrides, doStep)
+        if (gpu.didRender()) {
+          if (stateKey) lastDrawnKey = stateKey
+          else lastDrawnKey = ''
+          const frameInterval = Math.max(1, now - lastRenderAt)
+          lastRenderAt = now
+          renderedFrames++
+          renderedMsAcc += frameInterval
+          // Smooth Dynamic Resolution Scaling on hardware GPUs to hold 60fps
+          if (!gpu.software && camera.enabled && !paused) {
+            const clamped = Math.min(80, Math.max(4, frameInterval))
+            drsEma = drsEma * 0.85 + clamped * 0.15
+            if (drsEma > 20.5 && now - drsLastAdjust >= 700 && drs > 0.60) {
+              if (now - drsLastStepUp < 2500) drsClimbCooldown = Math.min(5000, drsClimbCooldown + 1200)
+              drs = Math.max(0.60, Math.round((drs - 0.05) * 100) / 100)
+              drsLastAdjust = now
+              drsEma = 16.6
+            } else if (drs < 1.0 && drsEma < 17.4 && now - drsLastAdjust >= drsClimbCooldown) {
+              drs = Math.min(1.0, Math.round((drs + 0.05) * 100) / 100)
+              drsLastAdjust = now
+              drsLastStepUp = now
+            }
+          }
+        }
+      }
+      const modeText = 'WebGPU · ' + lastAge
+      if (modeText !== lastModeText) {
+        modeEl.textContent = modeText
+        lastModeText = modeText
+      }
+      audio.update({t, dt, paused, seed, age: lastAge, camera})
+      if (now - lastTelemetry >= 500) {
+        if (renderedFrames > 0) {
+          const avg = renderedMsAcc / renderedFrames
+          const fps = 1000 / Math.max(1, avg)
+          const fpsLabel = fps >= 10 ? String(Math.round(fps)) : fps.toFixed(1)
+          const drsTag = effDrs < 0.99 ? ` · ${Math.round(effDrs * 100)}%` : ''
+          telEl.textContent = `${fpsLabel} fps · ${Math.round(avg)}ms · ${w}×${h}${drsTag}`
+          xray.tick(avg, w, h, gpu.software, lastAge, effDrs, gpu.gpuMs())
+          renderedFrames = 0
+          renderedMsAcc = 0
+          lastTelemetry = now
+        } else if (idleSkip) {
+          telEl.textContent = `Paused · ${w}×${h}`
+          lastTelemetry = now
+        }
       }
     } catch (error) {
       active = false
