@@ -25,11 +25,24 @@ jobs:
           node compiler.test.mjs
           node live.test.mjs
           mkdir _site
-          cp index.html worker.js runtime.js backend.wisp live.js world.js gpu.js scene.wgsl landscape.wgsl _site/
-          cp -R lisp worlds _site/
+          cp index.html worker.js runtime.js backend.wisp live.js world.js gpu.js audio.js scene.wgsl landscape.wgsl sim2d.wgsl post.wgsl _site/
+          cp -R lisp worlds studio _site/
           mkdir -p _site/runtime/dist
           cp runtime/dist/wisp.wasm _site/runtime/dist/
           cp runtime/COPYING runtime/NOTICE.txt runtime/limit.py _site/runtime/
+          node <<'EOF'
+          const fs = require('node:fs');
+          for (const f of ['world.js', 'worker.js', 'live.js', 'studio/xray.js', 'studio/catalog.js']) {
+            const dir = f.includes('/') ? f.slice(0, f.lastIndexOf('/') + 1) : '';
+            const txt = fs.readFileSync('_site/' + f, 'utf8');
+            for (const [, p] of txt.matchAll(/['"]\.\/([^'"]+)['"]/g)) {
+              if (!fs.existsSync('_site/' + dir + p)) throw Error('Missing _site/' + dir + p + ' referenced by ' + f);
+            }
+            for (const [, p] of txt.matchAll(/['"]((?:worlds|lisp)\/[^'"]+\.wisp)['"]/g)) {
+              if (!fs.existsSync('_site/' + p)) throw Error('Missing _site/' + p + ' referenced by ' + f);
+            }
+          }
+          EOF
       - uses: actions/upload-pages-artifact@v3
         with:
           path: _site
