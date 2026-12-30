@@ -38,8 +38,11 @@ export function evaluate(files) {
       if (starting && data.ready) return start()
       if (starting || data.ready) return fail('Unexpected worker message')
       cleanup()
-      if (data.rejected) reject(Error(data.rejected))
-      else resolve(data.result)
+      if (data.rejected) {
+        const err = Error(data.rejected)
+        if (data.diagnostic) err.diagnostic = data.diagnostic
+        reject(err)
+      } else resolve(data.result)
     }
     if (cold) timer = setTimeout(() => fail('Wisp startup timed out'), 30000)
     else start()

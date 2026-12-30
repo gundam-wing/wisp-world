@@ -1,32 +1,62 @@
 import {runtime, Rejected} from './runtime.js'
+import {validateControls} from './controls.js'
 
-const CONTROL_SCHEMAS = [
-  ['environment', [[0,1,1],[0,100,100],[0,100,100],[0,100,100]]],
-  ['material', [[0,100,100],[0,100,100],[0,1200,1000],[0,100,100],[0,100,100],[0,100,100]]],
-  ['atmosphere', [[0,6,1],[0,100,100],[0,100,100],[0,100,100],[0,100,100],[50,200,100]]],
-  ['sim2d', [[0,3,1],[1,6,1],[0,100,100],[0,100,100]]],
-  ['audio', [[24,72,1],[0,5,1],[0,100,100],[0,100,100]]]
-]
+const OP_TO_LISP = {
+  abs: 'gpu-abs', floor: 'gpu-floor', min: 'gpu-min', max: 'gpu-max',
+  length: 'gpu-length', rotateX: 'rotate-x', rotateY: 'rotate-y', rotateZ: 'rotate-z',
+  smooth: 'smooth-union'
+}
+const UNIT_NAMES = {
+  dist: 'distance (m)', angle: 'angle (rad/deg)', time: 'time (sec)',
+  ratio: 'ratio (0..1)', freq: 'frequency (1/m)', rate: 'rate (rad/s)',
+  count: 'count', any: 'unitless'
+}
 
-function validateControls(raw) {
-  if (!Array.isArray(raw) || raw.length !== CONTROL_SCHEMAS.length)
-    return 'Expected five control vectors'
-  const out = {}
-  for (let i = 0; i < CONTROL_SCHEMAS.length; i++) {
-    const [name, rules] = CONTROL_SCHEMAS[i]
-    const vec = raw[i]
-    if (!Array.isArray(vec) || vec.length !== rules.length) return 'Invalid ' + name + ' controls'
-    const scaled = []
-    for (let j = 0; j < rules.length; j++) {
-      const [lo, hi, div] = rules[j]
-      const n = vec[j]
-      if (!Number.isInteger(n) || n < lo || n > hi)
-        return 'Control ' + name + '[' + j + '] must be an integer from ' + lo + ' to ' + hi
-      scaled.push(div === 1 ? n : n / div)
-    }
-    out[name] = scaled
+function unitLabel(u) { return UNIT_NAMES[u] || u }
+
+function unitHint(kind, op, expected, actual) {
+  if (kind === 'unit-op') {
+    const pair = [expected, actual].sort().join('+')
+    if (pair === 'dist+time') return ' · Hint: use (rad/m k) and (rad/s k) to combine space and time as angles, or (div "t" (sec k))'
+    if (pair === 'angle+dist') return ' · Hint: use (m ...) for lengths and (rad ...)/(deg ...) for angles'
+    if (op === 'mul' && expected === 'dist' && actual === 'dist') return ' · Hint: scale a length by a ratio/number, not another length'
+    return ' · Hint: align both sides to the same unit or convert explicitly with (unitless ...)'
   }
-  return out
+  if (expected === 'angle' && actual === 'time') return ' · Hint: multiply "t" by (rad/s k) or use (rad (div "t" (sec k)))'
+  if (expected === 'angle' && actual === 'dist') return ' · Hint: multiply length by (rad/m k) to get radians'
+  if (expected === 'ratio' && actual === 'dist') return ' · Hint: normalize with (div d (m k)), (fract ...), or (unitless ...)'
+  if (expected === 'dist' && actual === 'angle') return ' · Hint: pass a length (m ...) instead of an angle'
+  if (expected === 'time') return ' · Hint: pass "t" or (sec ...)'
+  if (expected === 'freq') return ' · Hint: wrap spatial frequency with (freq ...) or (rad/m ...)'
+  if (expected === 'count') return ' · Hint: wrap repetition/step count with (count ...)'
+  return ''
+}
+
+function inspectErrors(scope, ir, channels) {
+  if (!Array.isArray(ir)) return null
+  for (let i = 0; i < channels.length; i++) {
+    const stream = ir[i]
+    if (!Array.isArray(stream) || stream[0] !== 'err') continue
+    const [, kind, rawOp, arg, expected, actual] = stream
+    const channel = channels[i]
+    const op = OP_TO_LISP[rawOp] || rawOp || channel
+    let message, hint = ''
+    if (kind === 'type') {
+      message = `${scope} (${channel}): Wrong type in (${op} ...): arg ${arg} expected ${expected}, got ${actual}`
+    } else if (kind === 'unit') {
+      hint = unitHint(kind, op, expected, actual)
+      message = `${scope} (${channel}): Unit mismatch in (${op} ...): arg ${arg} expected ${unitLabel(expected)}, got ${unitLabel(actual)}${hint}`
+    } else if (kind === 'unit-op') {
+      hint = unitHint(kind, op, expected, actual)
+      message = `${scope} (${channel}): Unit mismatch in (${op} ...): cannot combine ${unitLabel(expected)} and ${unitLabel(actual)}${hint}`
+    } else if (kind === 'arity') {
+      message = `${scope} (${channel}): Wrong arity in (${op} ...): arg ${arg} expected ${expected}, got ${actual}`
+    } else {
+      message = `${scope} (${channel}): Wrong type — expected ${expected}, got ${actual}`
+    }
+    return {rejected: message, diagnostic: {scope, channel, kind, op, arg, expected, actual, hint}}
+  }
+  return null
 }
 
 function packStats(flat, names) {
@@ -50,17 +80,23 @@ async function boot() {
   return files => {
     const t0 = performance.now()
     const worldIR = world.run(files)
+    const worldErr = inspectErrors('World', worldIR, ['terrain', 'sky'])
+    if (worldErr) return worldErr
     const renderPack = backend.compile(worldIR, 'backend')
-    if (typeof renderPack === 'string') return renderPack
+    if (typeof renderPack === 'string') return {rejected: renderPack}
     const kernelIR = world.kernel()
+    const kernelErr = inspectErrors('Kernel', kernelIR, ['weather', 'erosion', 'growth', 'adaptation'])
+    if (kernelErr) return kernelErr
     const kernelPack = backend.compile(kernelIR, 'kernel-backend')
-    if (typeof kernelPack === 'string') return 'Kernel: ' + kernelPack
+    if (typeof kernelPack === 'string') return {rejected: 'Kernel: ' + kernelPack}
     const sceneIR = world.scene()
+    const sceneErr = inspectErrors('Scene', sceneIR, ['scene', 'material', 'sun-direction', 'sun-power'])
+    if (sceneErr) return sceneErr
     const scenePack = backend.compile(sceneIR, 'scene-backend')
-    if (typeof scenePack === 'string') return 'Scene: ' + scenePack
+    if (typeof scenePack === 'string') return {rejected: 'Scene: ' + scenePack}
     // Fail-closed numeric uniform validation. Never splice settings into WGSL.
     const checked = validateControls(world.controls())
-    if (typeof checked === 'string') return checked
+    if (typeof checked === 'string') return {rejected: checked}
     const {environment, material, atmosphere, sim2d, audio} = checked
     const controls = {material, atmosphere, sim2d, audio}
     const [render, worldStats] = renderPack
@@ -90,8 +126,11 @@ self.onmessage = async ({data}) => {
   try {
     const compile = await ready
     const result = compile(data)
-    if (typeof result === 'string') self.postMessage({rejected:result})
-    else {
+    if (result && !Array.isArray(result) && result.rejected) {
+      self.postMessage(result.diagnostic ? {rejected: result.rejected, diagnostic: result.diagnostic} : {rejected: result.rejected})
+    } else if (typeof result === 'string') {
+      self.postMessage({rejected: result})
+    } else {
       const [terrain, sky, relief, tide, kernel, scene, environment, controls, xray] = result
       self.postMessage({result:{terrain,sky,relief,tide,kernel,scene,environment,controls,xray}})
     }

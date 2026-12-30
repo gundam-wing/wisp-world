@@ -86,15 +86,37 @@ section.flash-err{box-shadow:0 0 0 2px #ff7c7c,0 24px 60px #00000088}
 .code-mirror code{display:block;font:inherit;letter-spacing:inherit;line-height:inherit;white-space:inherit;word-wrap:inherit;overflow-wrap:inherit}
 textarea{position:relative;display:block;height:240px;min-height:120px;appearance:none;-webkit-appearance:none;border-radius:0;background:transparent;color:transparent;-webkit-text-fill-color:transparent;caret-color:var(--accent);outline:none;resize:vertical;overflow-y:auto;overflow-x:hidden;user-select:text;-webkit-user-select:text;-webkit-touch-callout:default}
 textarea::selection{background:#ffffff30}
-.hl-c{color:var(--hl-c)}.hl-s{color:var(--hl-s)}.hl-n{color:var(--hl-n)}.hl-k{color:var(--hl-k)}.hl-f{color:var(--hl-f)}
+.hl-c{color:var(--hl-c)}.hl-s{color:var(--hl-s)}.hl-n{color:var(--hl-n)}.hl-k{color:var(--hl-k)}.hl-f{color:var(--hl-f)}.hl-u{color:#6ef3c5}
 .hl-p0{color:var(--hl-p0)}.hl-p1{color:var(--hl-p1)}.hl-p2{color:var(--hl-p2)}.hl-p3{color:var(--hl-p3)}
+.hl-err-line{background:#ff5c5c30;box-shadow:inset 2px 0 0 #ff7c7c;border-radius:2px}
+
+.sig-hint{display:flex;align-items:baseline;gap:6px;flex-wrap:wrap;padding:6px 9px;font-size:11px;line-height:1.35;background:#07071370;border:1px solid var(--border);border-radius:9px;min-height:30px}
+.sig-name{color:var(--hl-f);font-weight:700}.sig-name.unit{color:#6ef3c5}.sig-name.ctrl{color:var(--accent)}
+.sig-arg{opacity:.8}.sig-arg.active{color:var(--accent);opacity:1;text-decoration:underline;text-underline-offset:2px;font-weight:700}
+.sig-ret{color:var(--hl-s)}.sig-meta{font-size:10px;padding:1px 5px;border-radius:5px;background:#ffffff14;border:1px solid var(--border);opacity:.88}
+.sig-desc{opacity:.72;margin-left:auto;font-size:10.5px}
+.sig-idle{opacity:.6;font-size:10.5px}
+
+.palette-drawer{display:flex;flex-direction:column;gap:6px;padding:8px;background:#07071399;border:1px solid var(--border-hi);border-radius:10px}
+.pal-bar{display:flex;gap:6px;align-items:center}
+#paletteSearch{flex:1;min-width:0;padding:5px 8px;border-radius:7px;border:1px solid var(--border);background:#0d0c1dcc;color:var(--ink);font:11.5px ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;outline:none}
+#paletteSearch:focus{border-color:var(--accent)}
+.pal-cats{display:flex;gap:4px;flex-wrap:wrap}
+.pal-cats button{padding:3px 7px;font-size:10.5px;border-radius:7px;opacity:.78}
+.pal-cats button.on{opacity:1;color:var(--accent)}
+.pal-list{display:flex;flex-direction:column;gap:3px;max-height:146px;overflow:auto;padding-right:2px}
+.pal-item{display:flex;align-items:baseline;gap:6px;padding:5px 7px;border-radius:7px;background:#ffffff08;border:1px solid transparent;text-align:left;font-size:11px;white-space:normal}
+.pal-item:hover{border-color:var(--accent);background:#ffffff14}
+.pal-item strong{color:var(--hl-f);white-space:nowrap}.pal-item strong.unit{color:#6ef3c5}.pal-item strong.ctrl{color:var(--accent)}
+.pal-sig{opacity:.82;font-size:10.5px}.pal-cost{margin-left:auto;font-size:10px;opacity:.7;white-space:nowrap}
 
 .recipes{display:flex;gap:5px;flex-wrap:wrap}
 .recipes button{padding:4px 8px;font-size:11px;border-radius:8px;opacity:.88}
 
 .actions{display:flex;align-items:center;gap:7px;flex-wrap:wrap}
 .actions button{padding:7px 12px;font-size:12px}
-output{display:block;color:var(--code);white-space:pre-wrap;max-height:11vh;overflow:auto;font-size:11.5px;padding:7px 10px;background:#00000038;border-radius:9px;border:1px solid var(--border);user-select:text;-webkit-user-select:text;-webkit-touch-callout:default}
+output{display:block;color:var(--code);white-space:pre-wrap;max-height:13vh;overflow:auto;font-size:11.5px;padding:7px 10px;background:#00000038;border-radius:9px;border:1px solid var(--border);user-select:text;-webkit-user-select:text;-webkit-touch-callout:default}
+output.is-err{color:#ffd0d0;border-color:#ff7c7c88;background:#3a0d1666}
 .license-link{font-size:11px;opacity:.65;color:inherit}
 
 /* X-Ray Panel */
@@ -228,12 +250,21 @@ output{display:block;color:var(--code);white-space:pre-wrap;max-height:11vh;over
           <option value="lisp/compiler.wisp">compiler.wisp</option>
         </select>
       </label>
+      <button type="button" id="paletteBtn" style="padding:4px 9px;font-size:11.5px" title="Browse & insert primitives, units, and controls">+ Ref</button>
       <label class="toggle-lbl"><input type="checkbox" id="autoRun"> Auto-run</label>
+    </div>
+    <div id="paletteDrawer" class="palette-drawer" hidden>
+      <div class="pal-bar">
+        <input type="search" id="paletteSearch" placeholder="Filter primitives, units (m, deg, pct...), controls..." aria-label="Filter primitives and units">
+      </div>
+      <div class="pal-cats" id="paletteCats"></div>
+      <div class="pal-list" id="paletteList"></div>
     </div>
     <div class="code-wrap">
       <pre class="code-mirror" aria-hidden="true"><code id="codeMirror"></code></pre>
       <textarea spellcheck="false" autocomplete="off" autocorrect="off" autocapitalize="off" rows="12" maxlength="8192" aria-label="World program"></textarea>
     </div>
+    <div id="sigHint" class="sig-hint" aria-live="polite"><span class="sig-idle">Cursor inside (op ...) for live signature, units &amp; cost · Alt+↑/↓ scrub numbers</span></div>
     <div class="recipes" id="recipes"></div>
     <div class="actions">
       <button id="apply">Run ⌘/Ctrl ↵</button>

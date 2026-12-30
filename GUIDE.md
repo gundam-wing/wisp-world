@@ -19,13 +19,13 @@ Press **Worlds ▾** (`G`) to open the live Gallery modal, click the quick-switc
 
 - **Flight & Camera**: Drag to look around; `WASD` to fly, `Q`/`E` to descend/ascend, `Shift` to boost, scroll to step forward/back. Click camera bookmark chips above the title, press **Home** to reset, or press **Tour** (`T`) for a cinematic autopilot orbit.
 - **Audio & Capture**: Press **Sound** (`M`) for a 100% procedural WebAudio soundscape (Just Intonation drones, Chowning FM bells, Karplus-Strong harp, and GPU-synced 3D spatialized Minnaert drips). Press **Snap** (`Shift+P`) to save a PNG screenshot, **Share** to copy a compressed `#s=` URL of your edits, or **Pure** (`H`) for distraction-free art mode.
-- **λ Code Tab (`λ Edit`)**: Transparent live editor with syntax highlighting, rainbow parentheses, live balance indicator, `Alt+↑/↓` numeric scrubbing, **Auto-run** toggle, and 1-click Lisp geometry recipes. Press `Ctrl`/`Cmd + Enter` to compile.
-- **⚡ X-Ray Tab**: Live compiler telemetry showing the full `Wisp → DAG CSE → Trusted SSA → WGSL → WebGPU` pipeline, compile time in milliseconds, per-channel budget gauges (cost, depth, SSA locals), interactive bytecode tape with highlighted `tee`/`v0..v7` SSA registers, FPS sparkline, and full assembled WGSL inspection/copy.
-- **🎛 Tune Tab**: Live 60fps uniform sliders (`Relief`, `Tide`, `Metalness`, `Iridescence`, `Sky Haze`, `God Rays`, `Fog`, `Exposure`, `Curvature Nil`), playback clock speed (`0.25×`–`2×`), **+1 Step** single-stepping, and **Bake sliders into Wisp** to write your tuned values directly back into the Lisp source.
+- **λ Code Tab (`λ Edit`)**: Transparent live editor with syntax highlighting (including mint-accented semantic units), rainbow parentheses, live balance indicator, `Alt+↑/↓` numeric scrubbing, cursor-aware **live signature / unit / cost hint bar**, searchable **`+ Ref` quick-insert palette** (primitives, units, combinators, controls), **pinpoint error-line highlighting**, **Auto-run** toggle, and 1-click Lisp geometry recipes. Press `Ctrl`/`Cmd + Enter` to compile.
+- **⚡ X-Ray Tab**: Live compiler telemetry showing the full `Wisp → Strict Units & Types → DAG CSE → Trusted SSA → WGSL → WebGPU` pipeline, compile time in milliseconds, per-channel budget gauges (cost, depth, SSA locals), interactive bytecode tape with highlighted `tee`/`v0..v7` SSA registers, FPS sparkline, and full assembled WGSL inspection/copy.
+- **🎛 Tune Tab**: Live 60fps uniform sliders (`Relief`, `Tide`, `Metalness`, `Iridescence`, `Sky Haze`, `God Rays`, `Fog`, `Exposure`, `Curvature Nil`) driven by the single-source [`controls.js`](./controls.js) manifest, playback clock speed (`0.25×`–`2×`), **+1 Step** single-stepping, and **Bake sliders into Wisp** to write your tuned values directly back into the Lisp source.
 
 ## Extended World Controls
 
-Every world can override these integer functions from `lisp/library.wisp`. The worker validates their bounded ranges via `(compile-controls)` and forwards them as WebGPU uniforms:
+Every world can override these integer functions from `lisp/library.wisp`. The single-source manifest in [`controls.js`](./controls.js) drives `worker.js` range validation, `gpu.js` uniform packing (`Frame` / `ExtControls`), `audio.js`, and the Studio Tune/Bake controls (verified for parity by `manifest.test.mjs`):
 
 | Group | Function | Default | Range | Effect |
 | --- | --- | ---: | --- | --- |
@@ -35,18 +35,21 @@ Every world can override these integer functions from `lisp/library.wisp`. The w
 | 2D Compute Sim | `sim-mode`, `sim-steps`, `reef-relief`, `biolum` | 0, 1, 0, 0 | 0–3 / 1–6 / 0–100 | `0` shallow-water ripples, `1` Gray-Scott coral, `2` Lenia reef, `3` canyon erosion; substeps, 3D extrusion, bioluminescent glow |
 | Procedural Audio | `audio-root`, `audio-scale`, `audio-density`, `audio-timbre` | 38, 0, 45, 25 | 24–72 / 0–5 / 0–100 | MIDI root note, JI scale (`0` Lydian .. `5` Harmonic), chime/drip activity, woody harp → crystalline FM timbre |
 
-## Lisp Shader Language & Primitives
+## Lisp Shader Language, Semantic Units & Primitives
 
-Ordinary Wisp runs at submit time; GPU constructors emit typed postfix bytecode verified by `backend.wisp`. Inputs are `"x"`, `"t"`, and integers `0..10000` (with `"p"` in 3D `scene`/`material` and kernel channel inputs in `defkernel`). The compiler (`lisp/compiler.wisp`) performs exact rational constant folding, algebraic identities, transform fusion (`translate`/`rotate-y`), and DAG CSE into write-once SSA locals (`tee`, `v0`–`v7`).
+Ordinary Wisp runs at submit time; GPU constructors emit typed postfix bytecode verified by `backend.wisp`. Inputs are `"x"`, `"t"` (`time`), and integers `0..10000` (with `"p"` in 3D `scene`/`material` and `ratio` kernel channel inputs in `defkernel`). The compiler (`lisp/compiler.wisp` + `lisp/library.wisp`) runs **strict compile-time semantic unit checking** before erasing unit tags (zero GPU cost), followed by exact rational constant folding, algebraic identities, transform fusion (`translate`/`rotate-y`), and DAG CSE into write-once SSA locals (`tee`, `v0`–`v7`).
 
-| Category | Primitives (`lisp/primitives.wisp`) |
+| Category | Primitives & Constructors (`lisp/primitives.wisp`, `lisp/library.wisp`) |
 | --- | --- |
+| Zero-Cost Semantic Units | `m` (`dist`), `deg`/`rad`/`turns` (`angle`), `sec` (`time`), `pct`/`ratio` (`ratio`), `freq`/`rad/m` (`1/m`), `rate`/`rad/s` (`1/s`), `count`, `unitless` |
 | Scalar math & noise | `add`, `sub`, `mul`, `div`, `sin`, `cos`, `gpu-abs`, `gpu-floor`, `fract`, `gpu-min`, `gpu-max`, `mix`, `exp`, `clamp`, `smoothstep`, `bell`, `ridge`, `noise` |
 | 2D / Color | `point`, `gpu-length`, `dot`, `rgb`, `blend` |
 | 3D Coords & Noise | `vec3`, `coord-x`, `coord-y`, `coord-z`, `gyroid-noise`, `fbm3`, `voronoi3` |
 | Domain Transforms & Folds | `translate`, `rotate-x`, `rotate-y`, `rotate-z`, `twist`, `bend`, `polar-repeat`, `repeat`, `mirror-fold`, `plane-fold`, `octa-fold`, `icosa-fold`, `twist-fold` |
 | Primitives, Fractals & Non-Euclidean | `sphere`, `box`, `torus`, `octahedron`, `capsule`, `vault`, `drips`, `gyroid`, `schwarz-p`, `kifs`, `menger`, `apollonian`, `poincare`, `hopf`, `kleinian` |
 | CSG & SDF Modifiers | `union`, `cut`, `intersect`, `smooth-union`, `smooth-cut`, `smooth-intersect`, `chamfer-union`, `stairs-union`, `shell`, `pipe`, `round-sdf`, `relax-sdf` |
+
+Dimensional rules include `dist * rad/m → angle`, `time * rad/s → angle`, `q / q → ratio`, `q * ratio → q`, and strict rejection of mismatched units (such as passing `"t"` directly to `sin`, mixing `dist` and `angle` in `add`, or passing raw `coord-y` metres to `rgb`).
 
 Helper combinators in `lisp/library.wisp` include `wave`, `pulse`, `turbulence`, balanced `union-all`, `with-shift`, `with-spin-y`, `with-twist`, and `with-smooth`.
 
@@ -67,6 +70,7 @@ Run the full Node test suite and Spock 0.20.0 formal verification suite after `s
 ```sh
 node verification/wasm.test.mjs
 node shader.test.mjs
+node manifest.test.mjs
 node compiler.test.mjs
 node live.test.mjs
 sh verification/verify.sh
