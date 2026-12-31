@@ -1,4 +1,4 @@
-; Zero-cost compile-time semantic quantities & strict unit checker (Moppe-inspired).
+; Zero-cost compile-time semantic quantities & strict unit checker.
 (defun tag-q (q c x) (list '(unit) (list q c) (list x)))
 (defun m (x) (tag-q "dist" "m" x))
 (defun rad (x) (tag-q "angle" "rad" x))
