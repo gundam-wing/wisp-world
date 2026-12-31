@@ -1,86 +1,147 @@
+; Zero-cost compile-time semantic quantities & strict unit checker.
+(defun tag-q (q c x) (list '(unit) (list q c) (list x)))
+(defun m (x) (tag-q "dist" "m" x))
+(defun rad (x) (tag-q "angle" "rad" x))
+(defun deg (x) (tag-q "angle" "deg" (mul (tag-q "ratio" "deg" x) (div 71 4068))))
+(defun turns (x) (tag-q "angle" "turns" (mul (tag-q "ratio" "turns" x) (div 710 113))))
+(defun sec (x) (tag-q "time" "sec" x))
+(defun pct (x) (tag-q "ratio" "pct" (div (tag-q "ratio" "pct" x) 100)))
+(defun ratio (x) (tag-q "ratio" "ratio" x))
+(defun freq (x) (tag-q "freq" "freq" x))
+(defun rad/m (x) (tag-q "freq" "rad/m" x))
+(defun rate (x) (tag-q "rate" "rate" x))
+(defun rad/s (x) (tag-q "rate" "rad/s" x))
+(defun count (x) (tag-q "count" "count" x))
+(defun unitless (x) (tag-q "any" "unitless" x))
+
+; Grouped semantic unit signatures: (ops ret-unit arg-units).
+(defun =s (a b) (equal? a b))
+(defun err (k op i e a) (list 'err k op i e a))
+(defun ok (ty u) (list 'ok ty u))
+(defun ugroups ()
+ '((("sin" "cos") "ratio" ("angle")) (("exp") "ratio" ("ratio"))
+   (("rgb") "" ("ratio" "ratio" "ratio")) (("blend") "" ("" "" "ratio"))
+   (("vec3") "" ("dist" "dist" "dist")) (("coord-x" "coord-y" "coord-z") "dist" (""))
+   (("gyroid-noise" "fbm3" "voronoi3") "ratio" (""))
+   (("rotateX" "rotateY" "rotateZ" "menger") "" ("" "angle"))
+   (("twist" "bend" "gyroid" "schwarz-p" "apollonian") "" ("" "freq"))
+   (("polar-repeat") "" ("" "count")) (("twist-fold") "" ("" "dist" "angle"))
+   (("sphere" "octahedron" "shell" "round-sdf") "" ("" "dist"))
+   (("torus") "" ("" "dist" "dist")) (("capsule") "" ("" "" "" "dist"))
+   (("kifs") "" ("" "angle" "")) (("poincare" "hopf" "kleinian" "vault" "drips") "" ("" "dist" "time"))
+   (("smooth" "smooth-cut" "smooth-intersect" "chamfer-union" "pipe") "" ("" "" "dist"))
+   (("stairs-union") "" ("" "" "dist" "count")) (("relax-sdf") "" ("" "ratio"))))
+(defun find-ug (op gs) (if gs (if (has-x op (head (head gs))) (head gs) (find-ug op (tail gs))) nil))
+(defun fit-q (e a) (or (=s e "") (=s e "any") (=s a "any") (=s e a)))
+(defun pq (a b x y) (or (and (=s a x) (=s b y)) (and (=s a y) (=s b x))))
+(defun same-q (op a b) (cond ((=s a "any") b) ((=s b "any") a) ((=s a b) a) (t (err "unit-op" op 0 a b))))
+(defun mul-q (a b)
+ (cond ((has-x a '("any" "ratio")) b) ((has-x b '("any" "ratio")) a)
+  ((or (pq a b "dist" "freq") (pq a b "time" "rate") (pq a b "count" "angle")) "angle")
+  ((pq a b "count" "dist") "dist") ((pq a b "count" "time") "time")
+  (t (err "unit-op" "mul" 0 a b))))
+(defun div-q (a b)
+ (cond ((has-x b '("any" "ratio")) a) ((=s a b) "ratio")
+  ((and (has-x a '("any" "ratio" "angle")) (=s b "dist")) "freq")
+  ((and (has-x a '("any" "ratio" "angle")) (=s b "time")) "rate")
+  ((and (=s a "angle") (=s b "rate")) "time") ((and (=s a "angle") (=s b "freq")) "dist")
+  ((and (=s b "count") (has-x a '("dist" "angle" "time"))) a)
+  (t (err "unit-op" "div" 0 a b))))
+(defun chk-u (op es as i)
+ (if es (if (fit-q (head es) (head as)) (chk-u op (tail es) (tail as) (+ i 1))
+  (err "unit" op i (head es) (head as))) nil))
+(defun op-u (op us)
+ (let ((a (if us (head us) "")) (b (if (and us (tail us)) (second us) ""))
+       (c (if (and us (tail us) (tail (tail us))) (third us) "")))
+  (cond ((has-x op '("add" "sub" "min" "max")) (same-q op a b))
+   ((=s op "mul") (mul-q a b)) ((=s op "div") (div-q a b)) ((has-x op '("abs" "floor")) a)
+   ((=s op "fract") (if (=s a "count") (err "unit" op 1 "ratio" a) "ratio"))
+   ((has-x op '("noise" "ridge")) (if (has-x a '("time" "count")) (err "unit" op 1 "dist" a) "ratio"))
+   ((=s op "clamp") (let ((q (same-q op a b))) (if (list? q) q (same-q op q c))))
+   ((=s op "mix") (let ((q (same-q op a b))) (cond ((list? q) q) ((fit-q "ratio" c) q) (t (err "unit" op 3 "ratio" c)))))
+   ((has-x op '("smoothstep" "bell")) (let ((q (same-q op a b))) (if (list? q) q (let ((q2 (same-q op q c))) (if (list? q2) q2 "ratio")))))
+   (t (let ((g (find-ug op (ugroups)))) (if g (let ((bad (chk-u op (third g) us 1))) (if bad bad (second g))) "any"))))))
+(defun inf-a (op xs ts i acc)
+ (cond ((not xs) (if ts (err "arity" op i (ty-str (head ts)) "none") (list 'ok (reverse acc))))
+  ((not ts) (err "arity" op i "none" "extra"))
+  (t (let ((r (inf-n (head xs))))
+   (cond ((eq? (head r) 'err) r)
+    ((not (eq? (second r) (head ts))) (err "type" op i (ty-str (head ts)) (ty-str (second r))))
+    (t (inf-a op (tail xs) (tail ts) (+ i 1) (cons (third r) acc))))))))
+(defun inf-n (n)
+ (cond ((integer? n) (ok 'scalar "any")) ((=s n "p") (ok 'vec3 ""))
+  ((=s n "x") (ok 'scalar "any")) ((=s n "t") (ok 'scalar "time"))
+  ((has-x n '("water" "slope" "plants" "trait" "offspring" "rain" "wear")) (ok 'scalar "ratio"))
+  ((unit-node? n)
+   (let* ((q (head (second n))) (c (second (second n))) (r (inf-n (a1 n))))
+    (cond ((eq? (head r) 'err) r)
+     ((not (eq? (second r) 'scalar)) (err "type" c 1 "scalar" (ty-str (second r))))
+     ((=s q "any") (ok 'scalar "any"))
+     ((and (=s q "angle") (has-x (third r) '("any" "ratio" "angle"))) (ok 'scalar "angle"))
+     ((fit-q q (third r)) (ok 'scalar q))
+     (t (err "unit" c 1 q (third r))))))
+  ((prim-node? n)
+   (let* ((sig (head n)) (op (second n)) (r (inf-a op (third n) (tail sig) 1 nil)))
+    (if (eq? (head r) 'err) r
+     (let ((u (op-u op (second r))))
+      (if (list? u) u (ok (head sig) (if (eq? (head sig) 'scalar) u "")))))))
+  (t (err "invalid" "" 0 "" (val-kind n)))))
+(defun check-typed (n exp ch)
+ (let ((r (inf-n n)))
+  (cond ((eq? (head r) 'err) (if (=s (second r) "invalid") (err "invalid" ch 0 (ty-str exp) (nth-s 5 r)) r))
+   ((not (eq? (second r) exp)) (err "return" ch 0 (ty-str exp) (ty-str (second r))))
+   (t r))))
+
+; Unit-safe combinators (zero GPU overhead after unit erasure & rational folding).
 (defun wave (x frequency amplitude)
-  (mul amplitude (sin (add (mul x frequency) "t"))))
+  (mul amplitude (sin (add (mul (m x) (rad/m frequency)) (mul "t" (rad/s 1))))))
+(defmacro turbulence (p) `(add (noise ,p) (mul (div 1 2) (noise (mul ,p 2)))))
+(defun pulse (speed) (add (ratio (div 1 2)) (mul (ratio (div 1 2)) (sin (rad (div "t" (sec speed)))))))
 
-(defmacro turbulence (p)
-  `(add (noise ,p)
-        (mul (div 1 2) (noise (mul ,p 2)))))
-
-(defun pulse (speed)
-  (add (div 1 2) (mul (div 1 2) (sin (div "t" speed)))))
-
-; Depth-optimal balanced CSG reduction (keeps AST depth O(log N)).
-(defun take-n (xs n)
-  (if (or (eq? n 0) (not xs)) nil
-      (cons (head xs) (take-n (tail xs) (- n 1)))))
-
-(defun drop-n (xs n)
-  (if (or (eq? n 0) (not xs)) xs
-      (drop-n (tail xs) (- n 1))))
-
+; Depth-optimal balanced CSG reduction & BlobTree combinators.
+(defun take-n (xs n) (if (or (eq? n 0) (not xs)) nil (cons (head xs) (take-n (tail xs) (- n 1)))))
+(defun drop-n (xs n) (if (or (eq? n 0) (not xs)) xs (drop-n (tail xs) (- n 1))))
 (defun build-balanced (op forms)
   (let ((n (length forms)))
     (if (eq? n 1) (head forms)
         (let ((mid (/ n 2)))
-          (list op (build-balanced op (take-n forms mid))
-                   (build-balanced op (drop-n forms mid)))))))
+          (list op (build-balanced op (take-n forms mid)) (build-balanced op (drop-n forms mid)))))))
+(defmacro union-all (&rest forms) (build-balanced 'union forms))
+(defun with-shift (v shape) (fn (p) (apply shape (list (translate p v)))))
+(defun with-spin-y (angle shape) (fn (p) (apply shape (list (rotate-y p angle)))))
+(defun with-twist (rate shape) (fn (p) (apply shape (list (twist p rate)))))
+(defun with-smooth (k a b) (fn (p) (smooth-union (apply a (list p)) (apply b (list p)) k)))
 
-(defmacro union-all (&rest forms)
-  (build-balanced 'union forms))
-
-; Higher-order Wyvill BlobTree / Pan shape combinators.
-(defun with-shift (v shape)
-  (fn (p) (apply shape (list (translate p v)))))
-
-(defun with-spin-y (angle shape)
-  (fn (p) (apply shape (list (rotate-y p angle)))))
-
-(defun with-twist (rate shape)
-  (fn (p) (apply shape (list (twist p rate)))))
-
-(defun with-smooth (k a b)
-  (fn (p) (smooth-union (apply a (list p)) (apply b (list p)) k)))
-
-; Defaults for older world buffers.
+; Defaults for older world buffers & controls (mirroring controls.js manifest).
 (defkernel weather 0)
 (defkernel erosion 0)
 (defkernel growth 0)
 (defkernel adaptation 0)
-
-(defun scene (p) (sphere p 1))
+(defun scene (p) (sphere p (m 1)))
 (defun material (p) (rgb 1 1 1))
 (defun sun-direction () (vec3 1 1 1))
 (defun sun-power () 1)
-
-; Shared 3D environment. The last three controls are percentages.
 (defun ground-enabled () 1)
 (defun metalness () 0)
 (defun sky-haze () 0)
 (defun impact-rings () 0)
-
-; Extended PBR optics & material controls.
-(defun roughness () 48)       ; 0..100
-(defun iridescence () 0)      ; 0..100 Belcour-Barla thin-film blend
-(defun film-thickness () 380) ; 0..1200 nanometers
-(defun emission () 0)         ; 0..100 emissive glow multiplier
-(defun transmission () 0)     ; 0..100 Snell refraction + dispersion
-(defun clearcoat () 0)        ; 0..100 dielectric clearcoat
-
-; Atmosphere, optical & camera controls.
-(defun sky-mood () 0)         ; 0=Auto/Sunset 1=Dawn 2=Storm 3=Alien 4=Aurora 5=Abyss 6=Sanctuary
-(defun fog-density () 45)     ; 0..100 exponential height fog
-(defun god-rays () 55)        ; 0..100 volumetric light shafts
-(defun caustics () 60)        ; 0..100 dual-projection water caustics
-(defun curvature () 0)        ; 0..100 Thurston Nil optical space curvature
-(defun exposure () 100)       ; 50..200 linear exposure percent
-
-; 2D GPU physics & artificial life simulation controls.
-(defun sim-mode () 0)         ; 0=Shallow-Water+Mist 1=Gray-Scott Coral 2=Lenia Reef 3=Canyon Erosion
-(defun sim-steps () 1)        ; 1..6 substeps per compute tick
-(defun reef-relief () 0)      ; 0..100 3D living coral/Lenia extrusion
-(defun biolum () 0)           ; 0..100 living emissive bioluminescence
-
-; Procedural WebAudio soundscape controls.
-(defun audio-root () 38)      ; MIDI root note 24..72 (38 = D2)
-(defun audio-scale () 0)      ; 0=Lydian 1=Phrygian 2=Dorian 3=Pentatonic 4=Hirajoshi 5=Harmonic
-(defun audio-density () 45)   ; 0..100 chime/drip activity
-(defun audio-timbre () 25)    ; 0..100 woody/harp -> crystalline/metallic
+(defun roughness () 48)
+(defun iridescence () 0)
+(defun film-thickness () 380)
+(defun emission () 0)
+(defun transmission () 0)
+(defun clearcoat () 0)
+(defun sky-mood () 0)
+(defun fog-density () 45)
+(defun god-rays () 55)
+(defun caustics () 60)
+(defun curvature () 0)
+(defun exposure () 100)
+(defun sim-mode () 0)
+(defun sim-steps () 1)
+(defun reef-relief () 0)
+(defun biolum () 0)
+(defun audio-root () 38)
+(defun audio-scale () 0)
+(defun audio-density () 45)
+(defun audio-timbre () 25)

@@ -4,22 +4,22 @@
 ; Reflected across a flat Euclidean (E^2) mirror pool under polar aurora.
 
 (defscene scene (p)
-  (let ((core (translate p (vec3 0 (div 13 5) 0))))
+  (let ((core (translate p (vec3 0 (m (div 13 5)) 0))))
     (smooth-union
-      (poincare core (div 11 2) "t")
-      (hopf core (div 9 5) "t")
-      (div 1 4))))
+      (poincare core (m (div 11 2)) "t")
+      (hopf core (m (div 9 5)) "t")
+      (m (div 1 4)))))
 
 (defun material (p)
-  (let ((band (add (div 1 2) (mul (div 1 2) (sin (add (coord-y p) (div "t" 2)))))))
-    (blend (rgb (div 10 100) (div 22 100) (div 44 100))
-           (rgb (div 78 100) (div 54 100) (div 96 100))
+  (let ((band (add (pct 50) (mul (pct 50) (sin (add (mul (coord-y p) (rad/m 1)) (rad (div "t" (sec 2)))))))))
+    (blend (rgb (pct 10) (pct 22) (pct 44))
+           (rgb (pct 78) (pct 54) (pct 96))
            band)))
 
 (defun sun-direction () (vec3 2 (sub 0 3) (sub 0 10)))
 (defun sun-power () (div 6 5))
-(defun sky () (rgb (div 1 10) (div 7 10) (div 9 10)))
-(defun terrain () (mul (div 1 2) (noise (mul "x" 2))))
+(defun sky () (rgb (pct 10) (pct 70) (pct 90)))
+(defun terrain () (mul (pct 50) (noise (mul "x" 2))))
 (defun relief () 45)
 (defun tide () 20)
 

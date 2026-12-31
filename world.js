@@ -2,9 +2,11 @@ import {webgpu} from './gpu.js'
 import {evaluate, reset} from './live.js'
 import {createAudio} from './audio.js'
 import {WORLDS, RECIPES, getWorld} from './studio/catalog.js'
-import {bindEditorOverlay} from './studio/highlight.js'
+import {bindEditorOverlay, findErrorLine} from './studio/highlight.js'
 import {createXray} from './studio/xray.js'
 import {encodeShareHash, decodeShareHash, triggerPngDownload} from './studio/state.js'
+import {ALL_PALETTE_ITEMS, lookupSymbolMeta} from './studio/metadata.js'
+import {TUNE_SLIDERS, CONTROLS_BY_ID, readControlValue} from './controls.js'
 
 const $ = s => document.querySelector(s)
 const canvas = $('canvas')
@@ -199,16 +201,113 @@ async function read(path) {
   return response.text()
 }
 
+const escHtml = s => String(s).replace(/[&<>]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;'}[c]))
+
+function fmtArg(arg) {
+  return arg.unit ? `${arg.name}: ${arg.type}<${arg.unit}>` : `${arg.name}: ${arg.type}`
+}
+
+function renderSigHint(ctx) {
+  const host = $('#sigHint')
+  if (!host) return
+  const meta = ctx?.name ? lookupSymbolMeta(ctx.name) : null
+  if (!meta) {
+    host.innerHTML = '<span class="sig-idle">Cursor inside (op ...) for live signature, units &amp; cost · Alt+↑/↓ scrub numbers</span>'
+    return
+  }
+  if (meta.kind === 'control') {
+    host.innerHTML =
+      `<span class="sig-name ctrl">${escHtml(meta.name)}</span>` +
+      `<span class="sig-ret">() → ${meta.min}..${meta.max} ${escHtml(meta.unit)}</span>` +
+      `<span class="sig-meta">default ${meta.def}</span>` +
+      `<span class="sig-meta">${escHtml(meta.wgsl)}</span>` +
+      `<span class="sig-desc">${escHtml(meta.desc)}</span>`
+    return
+  }
+  const nameCls = meta.kind === 'unit' ? 'sig-name unit' : 'sig-name'
+  const argsHtml = meta.args.map((arg, i) => {
+    const active = ctx.argIndex === i + 1 ? ' active' : ''
+    return `<span class="sig-arg${active}">${escHtml(fmtArg(arg))}</span>`
+  }).join(' ')
+  const retText = meta.retUnit ? `${meta.ret}<${meta.retUnit}>` : meta.ret
+  const scopeTag = meta.scope === 'scene' ? '<span class="sig-meta">scene</span>' : ''
+  const costTag = meta.kind === 'unit'
+    ? '<span class="sig-meta">0 GPU cost</span>'
+    : meta.cost > 0 ? `<span class="sig-meta">cost ${meta.cost}</span>` : '<span class="sig-meta">macro/lib</span>'
+  host.innerHTML =
+    `<span class="${nameCls}">(${escHtml(meta.name)}</span> ${argsHtml}<span class="${nameCls}">)</span>` +
+    `<span class="sig-ret">→ ${escHtml(retText)}</span>` +
+    costTag + scopeTag +
+    `<span class="sig-desc">${escHtml(meta.desc)}</span>`
+}
+
 // Studio tabs & syntax highlight overlay
 const overlay = bindEditorOverlay(editor, $('#codeMirror'), $('#parenBadge'), () => {
   files[picker.value] = editor.value
   scheduleAutoRun()
+}, renderSigHint)
+
+// Searchable primitive, unit, and control quick-insert palette
+const PALETTE_CATS = ['All', 'Units', 'Shapes', 'Folds', 'CSG', 'Math', 'Color', 'Controls']
+let activePalCat = 'All'
+
+function renderPalette() {
+  const list = $('#paletteList')
+  if (!list) return
+  const q = ($('#paletteSearch')?.value || '').trim().toLowerCase()
+  const items = ALL_PALETTE_ITEMS.filter(it => {
+    if (activePalCat !== 'All' && it.cat !== activePalCat) return false
+    if (!q) return true
+    return it.name.toLowerCase().includes(q) || it.desc.toLowerCase().includes(q) || it.cat.toLowerCase().includes(q)
+  })
+  list.innerHTML = items.length ? items.map((it, idx) => {
+    const cls = it.kind === 'unit' ? 'unit' : it.kind === 'control' ? 'ctrl' : ''
+    const sig = it.kind === 'control'
+      ? `${it.min}..${it.max} ${it.unit} · ${it.wgsl}`
+      : it.args.map(fmtArg).join(', ') + ' → ' + (it.retUnit ? `${it.ret}<${it.retUnit}>` : it.ret)
+    const badge = it.kind === 'unit' ? '0 cost' : it.kind === 'control' ? `def ${it.def}` : it.cost > 0 ? `cost ${it.cost}` : 'lib'
+    return `<button type="button" class="pal-item" data-pal="${idx}" title="${escHtml(it.desc)}">
+      <strong class="${cls}">${escHtml(it.name)}</strong>
+      <span class="pal-sig">${escHtml(sig)}</span>
+      <span class="pal-cost">${escHtml(badge)}</span>
+    </button>`
+  }).join('') : '<span class="sig-idle" style="padding:4px 6px">No matching primitives, units, or controls</span>'
+  list.querySelectorAll('.pal-item').forEach(btn => {
+    btn.onclick = () => {
+      const it = items[Number(btn.dataset.pal)]
+      if (!it) return
+      overlay.insertAtCursor(it.insert)
+      notify(`Inserted ${it.name}`)
+    }
+  })
+}
+
+if ($('#paletteCats')) {
+  $('#paletteCats').innerHTML = PALETTE_CATS.map(c =>
+    `<button type="button" data-pcat="${c}" class="${c === activePalCat ? 'on' : ''}">${c}</button>`
+  ).join('')
+  $('#paletteCats').querySelectorAll('button').forEach(btn => {
+    btn.onclick = () => {
+      activePalCat = btn.dataset.pcat
+      $('#paletteCats').querySelectorAll('button').forEach(b => b.classList.toggle('on', b === btn))
+      renderPalette()
+    }
+  })
+  renderPalette()
+}
+$('#paletteBtn')?.addEventListener('click', () => {
+  const drawer = $('#paletteDrawer')
+  if (!drawer) return
+  drawer.hidden = !drawer.hidden
+  $('#paletteBtn').classList.toggle('on', !drawer.hidden)
+  if (!drawer.hidden) { renderPalette(); $('#paletteSearch')?.focus() }
 })
+$('#paletteSearch')?.addEventListener('input', renderPalette)
 
 function showFile() {
   editor.value = files[picker.value]
   editor.scrollTop = 0
-  overlay.sync()
+  overlay.clearErrorLine()
 }
 
 function scheduleAutoRun() {
@@ -248,38 +347,22 @@ $('#recipes').querySelectorAll('button').forEach(btn => {
   }
 })
 
-// Tune sliders (live 60fps uniforms + Bake to Wisp)
-const SLIDERS = [
-  ['relief', 'relief', 1], ['tide', 'tide', 1], ['metal', 'metalness', 100],
-  ['irid', 'iridescence', 100], ['haze', 'skyHaze', 100], ['rays', 'godRays', 100],
-  ['fog', 'fogDensity', 100], ['exp', 'exposure', 100], ['curv', 'curvature', 100]
-]
-
+// Tune sliders (live 60fps uniforms + Bake to Wisp, driven by controls.js manifest)
 function syncSlidersFromWorld(w) {
-  const mat = w.controls?.material || [0.48, 0, 0.38, 0, 0, 0]
-  const atm = w.controls?.atmosphere || [0, 0.45, 0.55, 0.60, 0, 1.0]
-  const vals = {
-    relief: w.relief, tide: w.tide,
-    metal: Math.round(w.environment[1] * 100),
-    irid: Math.round(mat[1] * 100),
-    haze: Math.round(w.environment[2] * 100),
-    rays: Math.round(atm[2] * 100),
-    fog: Math.round(atm[1] * 100),
-    exp: Math.round(atm[5] * 100),
-    curv: Math.round(atm[4] * 100)
-  }
-  for (const [id] of SLIDERS) {
-    $('#sl-' + id).value = vals[id]
-    $('#vl-' + id).textContent = vals[id] + '%'
+  for (const c of TUNE_SLIDERS) {
+    const raw = readControlValue(c, w)
+    const v = Math.round(c.div === 1 ? raw : raw * c.div)
+    $('#sl-' + c.sliderId).value = v
+    $('#vl-' + c.sliderId).textContent = v + c.unit
   }
 }
 
-for (const [id, prop, div] of SLIDERS) {
-  $('#sl-' + id).oninput = e => {
+for (const c of TUNE_SLIDERS) {
+  $('#sl-' + c.sliderId).oninput = e => {
     const v = Number(e.target.value)
-    $('#vl-' + id).textContent = v + '%'
+    $('#vl-' + c.sliderId).textContent = v + c.unit
     overrides ??= {}
-    overrides[prop] = div === 1 ? v : v / div
+    overrides[c.id] = c.div === 1 ? v : v / c.div
     overridesRev++
   }
 }
@@ -294,18 +377,13 @@ $('#stepBtn').onclick = () => { stepPending = true }
 $('#clearTuneBtn').onclick = () => { overrides = null; overridesRev++; if (lastWorld) syncSlidersFromWorld(lastWorld); notify('Sliders reset to Wisp values') }
 $('#bakeBtn').onclick = () => {
   if (!overrides) return notify('Move a slider first to bake into Wisp')
-  const map = {
-    relief: ['relief', 1], tide: ['tide', 1], metalness: ['metalness', 100],
-    iridescence: ['iridescence', 100], skyHaze: ['sky-haze', 100], godRays: ['god-rays', 100],
-    fogDensity: ['fog-density', 100], exposure: ['exposure', 100], curvature: ['curvature', 100]
-  }
   let src = files[currentWorld.file]
   for (const [k, v] of Object.entries(overrides)) {
-    const [fn, mul] = map[k] || []
-    if (!fn) continue
-    const iv = Math.round(v * mul)
-    const re = new RegExp(`\\(defun\\s+${fn}\\s+\\(\\)[^\\n]*\\)`)
-    const line = `(defun ${fn} () ${iv})`
+    const c = CONTROLS_BY_ID[k]
+    if (!c) continue
+    const iv = Math.round(c.div === 1 ? v : v * c.div)
+    const re = new RegExp(`\\(defun\\s+${c.lisp}\\s+\\(\\)[^\\n]*\\)`)
+    const line = `(defun ${c.lisp} () ${iv})`
     src = re.test(src) ? src.replace(re, line) : src.trimEnd() + '\n' + line + '\n'
   }
   files[currentWorld.file] = src
@@ -322,10 +400,22 @@ function flashStudio(ok) {
   setTimeout(() => panel.classList.remove('flash-ok', 'flash-err'), 450)
 }
 
-function report(message) {
+function report(message, diagnostic = null) {
   panel.hidden = false
   selectTab('code')
-  $('output').textContent = message
+  const out = $('output')
+  out.classList.add('is-err')
+  let line = findErrorLine(files?.[picker.value], diagnostic, message)
+  if (!line && files && currentWorld?.file && picker.value !== currentWorld.file) {
+    const worldLine = findErrorLine(files[currentWorld.file], diagnostic, message)
+    if (worldLine) {
+      picker.value = currentWorld.file
+      editor.value = files[currentWorld.file]
+      line = worldLine
+    }
+  }
+  overlay.setErrorLine(line)
+  out.textContent = line ? `Line ${line} · ${message}` : message
   flashStudio(false)
 }
 
@@ -348,6 +438,7 @@ async function apply() {
   if (busy) return
   busy = true
   $('#apply').disabled = $('#restart').disabled = $('#reset').disabled = true
+  $('output').classList.remove('is-err')
   $('output').textContent = 'Evaluating…'
   try {
     if (!gpu) await connect()
@@ -367,10 +458,12 @@ async function apply() {
     audio.configure(world)
     audio.pulse('apply')
     xray.setWorld(world)
+    overlay.clearErrorLine()
+    $('output').classList.remove('is-err')
     $('output').textContent = 'Running · relief ' + relief + ' · tide ' + tide
     flashStudio(true)
   } catch (error) {
-    report(error.message)
+    report(error.message, error.diagnostic)
   } finally {
     busy = false
     $('#apply').disabled = $('#restart').disabled = $('#reset').disabled = false

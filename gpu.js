@@ -1,4 +1,6 @@
 // The host owns dispatch, storage and entry points. Wisp supplies expressions only.
+import {CONTROLS_BY_ID, packUniformControls, readControlValue} from './controls.js'
+
 export async function webgpu(canvas, templates, lost) {
   const {sceneTemplate, sim2dCode, postCode} = typeof templates === 'string'
     ? {sceneTemplate: templates, sim2dCode: '', postCode: ''}
@@ -238,21 +240,12 @@ export async function webgpu(canvas, templates, lost) {
       target = device.createTexture({size: [w, h], format, usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.COPY_SRC})
       staging = device.createBuffer({size: Math.ceil(w / 64) * 256 * h, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ})
     }
-    const relief = overrides?.relief ?? current.relief
-    const tide = overrides?.tide ?? current.tide
-    const env0 = overrides?.ground ?? current.environment[0]
-    const env1 = overrides?.metalness ?? current.environment[1]
-    const env2 = overrides?.skyHaze ?? current.environment[2]
-    const env3 = overrides?.impactRings ?? current.environment[3]
-    const mat = current.controls.material
-    const atm = current.controls.atmosphere
-    const s2 = current.controls.sim2d
-    const simMode = overrides?.simMode ?? s2[0]
-    const iridescence = overrides?.iridescence ?? mat[1]
-    const exposure = overrides?.exposure ?? atm[5]
-    const godRays = overrides?.godRays ?? atm[2]
-    const curvature = overrides?.curvature ?? atm[4]
-    const fogDensity = overrides?.fogDensity ?? atm[1]
+    const simMode = readControlValue(CONTROLS_BY_ID.simMode, current, overrides)
+    const env1 = readControlValue(CONTROLS_BY_ID.metalness, current, overrides)
+    const emission = readControlValue(CONTROLS_BY_ID.emission, current, overrides)
+    const biolum = readControlValue(CONTROLS_BY_ID.biolum, current, overrides)
+    const exposure = readControlValue(CONTROLS_BY_ID.exposure, current, overrides)
+    const simSteps = readControlValue(CONTROLS_BY_ID.simSteps, current, overrides)
 
     const encoder = device.createCommandEncoder()
     if (previousSeed !== seed) {
@@ -269,23 +262,17 @@ export async function webgpu(canvas, templates, lost) {
 
     // EXACT 20-float write for gpu-smoke.cjs compatibility (in-place, zero allocation)
     const camPos = camera.position
+    const dtField = lastFieldStep < 0 ? 1 / 60 : Math.min(0.05, Math.max(0.008, t - lastFieldStep))
     frameData[0] = w; frameData[1] = h; frameData[2] = t; frameData[3] = offset
-    frameData[4] = seed; frameData[5] = relief / 100; frameData[6] = tide / 100; frameData[7] = age
+    frameData[4] = seed; frameData[7] = age
     frameData[8] = camPos[0]; frameData[9] = camPos[1]; frameData[10] = camPos[2]; frameData[11] = camera.yaw
     frameData[12] = camera.pitch; frameData[13] = Number(camera.enabled); frameData[14] = 0; frameData[15] = 0
-    frameData[16] = env0; frameData[17] = env1; frameData[18] = env2; frameData[19] = env3
+    packUniformControls(frameData, extData, current, overrides, {software, simTick, dtField, fieldSize})
     device.queue.writeBuffer(uniforms, 0, frameData)
-
-    const dtField = lastFieldStep < 0 ? 1 / 60 : Math.min(0.05, Math.max(0.008, t - lastFieldStep))
-    extData[0] = mat[0]; extData[1] = iridescence; extData[2] = mat[2]; extData[3] = mat[3]
-    extData[4] = mat[4]; extData[5] = mat[5]; extData[6] = simMode; extData[7] = s2[2]
-    extData[8] = atm[0]; extData[9] = fogDensity; extData[10] = godRays; extData[11] = atm[3]
-    extData[12] = curvature; extData[13] = exposure; extData[14] = s2[3]; extData[15] = software ? 1 : 0
-    extData[16] = simTick; extData[17] = dtField; extData[18] = fieldSize; extData[19] = 0
     device.queue.writeBuffer(extUniforms, 0, extData)
 
     if (!paused) frameCount = (frameCount + 1) % 64
-    const bloomIntensity = camera.enabled ? (0.18 + 0.16 * env1 + 0.18 * mat[3] + 0.14 * s2[3]) : 0.0
+    const bloomIntensity = camera.enabled ? (0.18 + 0.16 * env1 + 0.18 * emission + 0.14 * biolum) : 0.0
     postData[0] = 0.92; postData[1] = 0.55; postData[2] = bloomIntensity; postData[3] = exposure * (0.95 + 0.15 * env1)
     postData[4] = 0.34 + 0.22 * env1; postData[5] = camera.enabled ? 0.0028 : 0.0; postData[6] = camera.enabled ? 0 : 1; postData[7] = frameCount
     device.queue.writeBuffer(postUniforms, 0, postData)
@@ -304,7 +291,7 @@ export async function webgpu(canvas, templates, lost) {
 
     // Pass 2: 2D GPU Physics / Artificial Life Compute (ping-pong rgba16float textures)
     if (camera.enabled && (stepOnce || (!paused && (simTick < 2 || t - lastFieldStep >= (software ? 1 / 20 : 1 / 60))))) {
-      const substeps = Math.min(software ? 2 : 6, Math.max(1, Math.round(s2[1])))
+      const substeps = Math.min(software ? 2 : 6, Math.max(1, Math.round(simSteps)))
       const groups = fieldSize / 8
       for (let s = 0; s < substeps; s++) {
         const cpass = encoder.beginComputePass()

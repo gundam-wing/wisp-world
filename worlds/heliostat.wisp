@@ -3,30 +3,30 @@
 ; and a levitating refracting crystal prism over a golden-dawn mirror flat.
 
 (defscene scene (p)
-  (let ((q (translate p (vec3 0 (div 5 2) 0))))
+  (let ((q (translate p (vec3 0 (m (div 5 2)) 0))))
     (union
       (stairs-union
         (cut
           (chamfer-union
-            (menger (rotate-y (translate p (vec3 0 (div 11 5) 0)) (mul "t" (div 1 14))) (div 1 12))
-            (box (polar-repeat (translate p (vec3 0 (div 3 2) 0)) 8)
-                 (vec3 (div 2 5) (div 12 5) (div 2 5)))
-            (div 2 5))
-          (sphere q (div 13 8)))
-        (torus (rotate-x (rotate-y q (mul "t" (div 1 5))) (div 3 5)) (div 16 5) (div 1 5))
-        (div 3 5) 5)
-      (octahedron (rotate-y (rotate-x q (mul "t" (div 1 3))) (mul "t" (div 1 2)))
-                  (add (div 11 10) (mul (div 1 12) (sin "t")))))))
+            (menger (rotate-y (translate p (vec3 0 (m (div 11 5)) 0)) (mul "t" (rad/s (div 1 14)))) (rad (div 1 12)))
+            (box (polar-repeat (translate p (vec3 0 (m (div 3 2)) 0)) (count 8))
+                 (vec3 (m (div 2 5)) (m (div 12 5)) (m (div 2 5))))
+            (m (div 2 5)))
+          (sphere q (m (div 13 8))))
+        (torus (rotate-x (rotate-y q (mul "t" (rad/s (div 1 5)))) (rad (div 3 5))) (m (div 16 5)) (m (div 1 5)))
+        (m (div 3 5)) (count 5))
+      (octahedron (rotate-y (rotate-x q (mul "t" (rad/s (div 1 3)))) (mul "t" (rad/s (div 1 2))))
+                  (add (m (div 11 10)) (mul (m (div 1 12)) (sin (mul "t" (rad/s 1)))))))))
 
 (defun material (p)
-  (let ((strata (fract (mul (coord-y p) (div 3 2)))))
-    (blend (rgb (div 28 100) (div 22 100) (div 19 100))
-           (rgb (div 88 100) (div 62 100) (div 34 100))
+  (let ((strata (fract (mul (coord-y p) (freq (div 3 2))))))
+    (blend (rgb (pct 28) (pct 22) (pct 19))
+           (rgb (pct 88) (pct 62) (pct 34))
            strata)))
 
 (defun sun-direction () (vec3 5 2 (sub 0 11)))
 (defun sun-power () (div 7 5))
-(defun sky () (rgb (div 12 100) (div 24 100) (div 62 100)))
+(defun sky () (rgb (pct 12) (pct 24) (pct 62)))
 (defun terrain () (ridge "x"))
 (defun relief () 35)
 (defun tide () 18)

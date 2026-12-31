@@ -1,17 +1,17 @@
 ; OBSIDIAN  /  a liquid-metal karst vault with thin-film iridescence
-; The last two arguments are the vault radius and flow clock.
+; The last two arguments are the vault radius (m) and flow clock (sec).
 (defscene scene (p)
   (smooth-union
-    (vault p 4 "t")
-    (drips p 4 "t")
-    (div 3 5)))
+    (vault p (m 4) "t")
+    (drips p (m 4) "t")
+    (m (div 3 5))))
 
 ; Deep violet-black volcanic glass under a cold cyan strip of light.
 (defun material (p)
-  (rgb (div 5 100) (div 4 100) (div 9 100)))
+  (rgb (pct 5) (pct 4) (pct 9)))
 (defun sun-direction () (vec3 1 2 (sub 0 4)))
 (defun sun-power () (div 3 2))
-(defun sky () (rgb (div 2 5) (div 3 4) 1))
+(defun sky () (rgb (pct 40) (pct 75) 1))
 (defun terrain () 0)
 (defun relief () 85)
 (defun tide () 55)

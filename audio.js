@@ -6,6 +6,7 @@
 // - Minnaert (1933) upward-chirping bubble + Modal metallic drips synced to Obsidian's GPU pendant()
 // - Paul Kellet 7-stage stereo-decorrelated pink/brown wind, surf, rain & vault air
 // - Procedural early-reflection + damped diffuse stereo Convolver reverb
+import {CONTROLS_BY_ID, readControlValue} from './controls.js'
 
 const SCALES = [
   [1, 9/8, 5/4, 45/32, 3/2, 27/16, 15/8, 2],       // 0: Lydian JI (Caldera / Heliostat)
@@ -324,9 +325,11 @@ export function createAudio() {
       return on
     },
     configure(world) {
-      const a = world.controls?.audio || [38, 0, 0.45, 0.25]
       config = {
-        root: a[0], scale: a[1], density: a[2], timbre: a[3],
+        root: world.controls ? readControlValue(CONTROLS_BY_ID.audioRoot, world) : CONTROLS_BY_ID.audioRoot.def,
+        scale: world.controls ? readControlValue(CONTROLS_BY_ID.audioScale, world) : CONTROLS_BY_ID.audioScale.def,
+        density: world.controls ? readControlValue(CONTROLS_BY_ID.audioDensity, world) : CONTROLS_BY_ID.audioDensity.def / 100,
+        timbre: world.controls ? readControlValue(CONTROLS_BY_ID.audioTimbre, world) : CONTROLS_BY_ID.audioTimbre.def / 100,
         relief: world.relief, tide: world.tide, env: world.environment
       }
       applyTuning()

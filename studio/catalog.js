@@ -150,19 +150,19 @@ export const WORLDS = [
 export const RECIPES = [
   {
     name: 'Geodesic Gyroid Orb',
-    snippet: `(defscene scene (p)\n  (let ((q (translate p (vec3 0 2 0))))\n    (pipe (sphere q 2) (gyroid (rotate-y q (div "t" 3)) 3) (div 1 12))))`
+    snippet: `(defscene scene (p)\n  (let ((q (translate p (vec3 0 (m 2) 0))))\n    (pipe (sphere q (m 2)) (gyroid (rotate-y q (mul "t" (rad/s (div 1 3)))) (freq 3)) (m (div 1 12)))))`
   },
   {
     name: '120-Fold Icosa Dome',
-    snippet: `(defscene scene (p)\n  (capsule (icosa-fold (rotate-y (translate p (vec3 0 2 0)) (div "t" 4)))\n           (vec3 0 0 2) (vec3 1 1 2) (div 1 10)))`
+    snippet: `(defscene scene (p)\n  (capsule (icosa-fold (rotate-y (translate p (vec3 0 (m 2) 0)) (mul "t" (rad/s (div 1 4)))))\n           (vec3 0 0 (m 2)) (vec3 (m 1) (m 1) (m 2)) (m (div 1 10))))`
   },
   {
     name: '4D Hopf Fibration',
-    snippet: `(defscene scene (p)\n  (hopf (translate p (vec3 0 2 0)) 2 "t"))`
+    snippet: `(defscene scene (p)\n  (hopf (translate p (vec3 0 (m 2) 0)) (m 2) "t"))`
   },
   {
     name: 'Menger Temple',
-    snippet: `(defscene scene (p)\n  (menger (rotate-y (translate p (vec3 0 2 0)) (div "t" 6)) (div 1 8)))`
+    snippet: `(defscene scene (p)\n  (menger (rotate-y (translate p (vec3 0 (m 2) 0)) (mul "t" (rad/s (div 1 6)))) (deg 15)))`
   },
   {
     name: 'Aurora Night Sky',
